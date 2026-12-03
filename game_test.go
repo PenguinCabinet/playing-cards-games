@@ -26,7 +26,7 @@ func TestNewBoardCreatesEightPairs(t *testing.T) {
 }
 
 func TestFlipMatchesPair(t *testing.T) {
-	board := Board{cards: []Card{{face: 3}, {face: 3}}}
+	board := Board{cards: []Card{{face: 3}, {face: 3}}, first: -1, second: -1}
 
 	if !board.Flip(0) || !board.Flip(1) {
 		t.Fatal("expected both cards to flip")
@@ -43,7 +43,7 @@ func TestFlipMatchesPair(t *testing.T) {
 }
 
 func TestMismatchedCardsTurnBackAfterDelay(t *testing.T) {
-	board := Board{cards: []Card{{face: 1}, {face: 2}, {face: 1}}}
+	board := Board{cards: []Card{{face: 1}, {face: 2}, {face: 1}}, first: -1, second: -1}
 
 	board.Flip(0)
 	board.Flip(1)
