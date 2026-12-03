@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image"
 	"math/rand"
 	"testing"
 )
@@ -60,5 +61,22 @@ func TestMismatchedCardsTurnBackAfterDelay(t *testing.T) {
 	}
 	if board.Flip(2) != true {
 		t.Error("should accept a card after the mismatch is cleared")
+	}
+}
+
+func TestCardBoundsArrangeBoardWithinScreen(t *testing.T) {
+	first := cardBounds(0)
+	last := cardBounds(15)
+	if first.Min.X != (screenWidth-(4*cardWidth+3*cardGap))/2 || first.Min.Y != cardsTop {
+		t.Errorf("unexpected first card position: %v", first.Min)
+	}
+	if last.Max.X > screenWidth || last.Max.Y > screenHeight {
+		t.Errorf("last card is outside the screen: %v", last)
+	}
+	if got := cardBounds(4); got.Min.Y != first.Min.Y+cardHeight+cardGap {
+		t.Errorf("second row starts at %d, want %d", got.Min.Y, first.Min.Y+cardHeight+cardGap)
+	}
+	if got := image.Rect(first.Min.X, first.Min.Y, first.Min.X+cardWidth, first.Min.Y+cardHeight); first != got {
+		t.Errorf("first card bounds = %v, want %v", first, got)
 	}
 }
