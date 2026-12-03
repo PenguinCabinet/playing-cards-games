@@ -80,3 +80,18 @@ func TestCardBoundsArrangeBoardWithinScreen(t *testing.T) {
 		t.Errorf("first card bounds = %v, want %v", first, got)
 	}
 }
+
+func TestCenteredTextX(t *testing.T) {
+	for _, test := range []struct {
+		width int
+		want  int
+	}{
+		{width: 100, want: 430},
+		{width: screenWidth, want: 0},
+		{width: 1200, want: -120},
+	} {
+		if got := centeredTextX(test.width); got != test.want {
+			t.Errorf("centeredTextX(%d) = %d, want %d", test.width, got, test.want)
+		}
+	}
+}
