@@ -101,6 +101,18 @@ func TestCenteredTextX(t *testing.T) {
 	}
 }
 
+func TestResultButtonsAreVisibleAndSeparate(t *testing.T) {
+	buttons := resultButtonBounds()
+	if buttons[0].Overlaps(buttons[1]) {
+		t.Fatal("result buttons should not overlap")
+	}
+	for _, button := range buttons {
+		if button.Min.X < 0 || button.Max.X > screenWidth || button.Min.Y < 0 || button.Max.Y > screenHeight {
+			t.Errorf("result button is outside the screen: %v", button)
+		}
+	}
+}
+
 func TestEmbeddedCardImagesDecode(t *testing.T) {
 	filenames := append(cardImageFiles[:], cardBackFile)
 	for _, filename := range filenames {

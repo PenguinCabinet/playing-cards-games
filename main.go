@@ -127,6 +127,13 @@ func difficultyOptionBounds(index int) image.Rectangle {
 	return image.Rect(x, top, x+width, top+height)
 }
 
+func resultButtonBounds() [2]image.Rectangle {
+	return [2]image.Rectangle{
+		image.Rect(220, 465, 470, 525),
+		image.Rect(490, 465, 740, 525),
+	}
+}
+
 func (a *App) fillRect(screen *ebiten.Image, rect image.Rectangle, clr color.Color) {
 	op := &ebiten.DrawImageOptions{}
 	op.GeoM.Scale(float64(rect.Dx()), float64(rect.Dy()))
@@ -284,13 +291,24 @@ func (a *App) drawResult(screen *ebiten.Image, game *MatchGame, elapsed float64)
 	label = fmt.Sprintf("手数 %d回    タイム %02d:%02d", game.board.moves, minutes, seconds)
 	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 388, color.RGBA{232, 205, 151, 255})
 
-	button := image.Rect(screenWidth/2-138, 465, screenWidth/2+138, 525)
-	a.fillRect(screen, image.Rect(button.Min.X, button.Min.Y+4, button.Max.X, button.Max.Y+4), color.RGBA{4, 22, 20, 170})
-	a.fillRect(screen, button, color.RGBA{221, 179, 99, 255})
-	a.fillRect(screen, image.Rect(button.Min.X+2, button.Min.Y+2, button.Max.X-2, button.Max.Y-2), color.RGBA{37, 86, 70, 255})
-	label = "もう一度遊ぶ"
-	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 504, color.RGBA{255, 244, 215, 255})
-	text.Draw(screen, "ENTER またはクリックで再スタート", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "ENTER またはクリックで再スタート").Ceil()), 579, color.RGBA{150, 180, 164, 255})
+	labels := [...]string{"もう一度遊ぶ", "タイトル画面に戻る"}
+	buttons := resultButtonBounds()
+	for i, button := range buttons {
+		fill, border := color.RGBA{37, 86, 70, 255}, color.RGBA{117, 150, 122, 255}
+		if i == 0 {
+			fill, border = color.RGBA{37, 86, 70, 255}, color.RGBA{221, 179, 99, 255}
+		}
+		a.fillRect(screen, image.Rect(button.Min.X, button.Min.Y+4, button.Max.X, button.Max.Y+4), color.RGBA{4, 22, 20, 170})
+		a.fillRect(screen, button, border)
+		a.fillRect(screen, image.Rect(button.Min.X+2, button.Min.Y+2, button.Max.X-2, button.Max.Y-2), fill)
+		face := a.smallFont
+		if i == 0 {
+			face = a.bodyFont
+		}
+		label = labels[i]
+		text.Draw(screen, label, face, button.Min.X+(button.Dx()-font.MeasureString(face, label).Ceil())/2, 504, color.RGBA{255, 244, 215, 255})
+	}
+	text.Draw(screen, "ENTER: もう一度遊ぶ    ESC: タイトル画面に戻る", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "ENTER: もう一度遊ぶ    ESC: タイトル画面に戻る").Ceil()), 579, color.RGBA{150, 180, 164, 255})
 }
 
 type DifficultyState struct {
@@ -444,15 +462,27 @@ type ResultState struct {
 func (s *ResultState) Init(int) {}
 
 func (s *ResultState) Update(int) pgfsm.Result {
-	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) || inpututil.IsKeyJustPressed(ebiten.KeyT) {
 		return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &TitleState{app: s.app}}
 	}
-	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) ||
-		inpututil.IsKeyJustPressed(ebiten.KeySpace) ||
-		inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) || inpututil.IsKeyJustPressed(ebiten.KeySpace) {
 		return pgfsm.Result{
 			Code:      pgfsm.CodeChange,
 			NextState: &PlayState{app: s.app, game: NewMatchGame(rand.New(rand.NewSource(time.Now().UnixNano())), s.game.aiLevel)},
+		}
+	}
+	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+		x, y := ebiten.CursorPosition()
+		point := image.Pt(x, y)
+		buttons := resultButtonBounds()
+		if point.In(buttons[0]) {
+			return pgfsm.Result{
+				Code:      pgfsm.CodeChange,
+				NextState: &PlayState{app: s.app, game: NewMatchGame(rand.New(rand.NewSource(time.Now().UnixNano())), s.game.aiLevel)},
+			}
+		}
+		if point.In(buttons[1]) {
+			return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &TitleState{app: s.app}}
 		}
 	}
 	return pgfsm.Result{}
