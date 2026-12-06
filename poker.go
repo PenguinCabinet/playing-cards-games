@@ -263,10 +263,12 @@ func newPokerHand(rng *rand.Rand, aiLevel int, stacks [2]int, smallBlind Player)
 	game.humanHole = [2]PokerCard{deck[0], deck[2]}
 	game.aiHole = [2]PokerCard{deck[1], deck[3]}
 	game.pay(smallBlind, 10)
-	game.pay(Player(1-smallBlind), 20)
 	if game.stacks[smallBlind] == 0 {
 		game.finishByBroke(Player(1 - smallBlind))
-	} else if game.stacks[1-smallBlind] == 0 {
+		return game
+	}
+	game.pay(Player(1-smallBlind), 20)
+	if game.stacks[1-smallBlind] == 0 {
 		game.finishByBroke(smallBlind)
 	}
 	return game

@@ -294,6 +294,13 @@ func TestPokerMatchEndsWhenAStackReachesZero(t *testing.T) {
 	}
 }
 
+func TestPokerSmallBlindBustingEndsBeforeBigBlindIsPosted(t *testing.T) {
+	game := newPokerHand(rand.New(rand.NewSource(19)), 50, [2]int{5, 5}, PlayerHuman)
+	if !game.finished || game.winner != PlayerAI || game.stacks[PlayerHuman] != 0 || game.stacks[PlayerAI] != 10 {
+		t.Fatalf("small blind bust result: finished=%v winner=%v stacks=%v", game.finished, game.winner, game.stacks)
+	}
+}
+
 func TestPokerShowdownAwardsBestHandAndSplitsTies(t *testing.T) {
 	humanWins := &PokerGame{
 		humanHole: [2]PokerCard{{Rank: 6, Suit: 0}, {Rank: 13, Suit: 0}},
