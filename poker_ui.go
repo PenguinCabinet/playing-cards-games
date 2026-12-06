@@ -50,8 +50,6 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 	a.fillRect(screen, image.Rect(0, 0, screenWidth, 72), color.RGBA{8, 35, 31, 255})
 	a.fillRect(screen, image.Rect(0, 70, screenWidth, 73), color.RGBA{213, 173, 95, 255})
 	text.Draw(screen, "テキサスホールデム", a.bodyFont, 24, 43, color.RGBA{255, 245, 220, 255})
-	potText := fmt.Sprintf("ポット  $%d", game.pot)
-	text.Draw(screen, potText, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, potText).Ceil()), 43, color.RGBA{232, 205, 151, 255})
 	minutes, seconds := int(elapsed)/60, int(elapsed)%60
 	text.Draw(screen, fmt.Sprintf("%02d:%02d", minutes, seconds), a.bodyFont, 858, 43, color.RGBA{255, 245, 220, 255})
 
@@ -77,6 +75,8 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 		rect := image.Rect(communityX+i*(communityWidth+communityGap), 290, communityX+i*(communityWidth+communityGap)+communityWidth, 290+communityHeight)
 		a.drawPokerCard(screen, card, rect, false)
 	}
+	text.Draw(screen, "ポット", a.smallFont, 690, 318, color.RGBA{232, 205, 151, 255})
+	text.Draw(screen, fmt.Sprintf("$%d", game.pot), a.bodyFont, 690, 353, color.RGBA{255, 230, 171, 255})
 	if len(game.community) == 0 {
 		text.Draw(screen, "コミュニティカード", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "コミュニティカード").Ceil()), 337, color.RGBA{150, 180, 164, 255})
 	}
@@ -86,9 +86,22 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 		rect := image.Rect(409+i*82, 433, 481+i*82, 533)
 		a.drawPokerCard(screen, card, rect, false)
 	}
+	handName := currentHumanHandName(game)
+	text.Draw(screen, "役: "+handName, a.smallFont, 584, 485, color.RGBA{255, 230, 171, 255})
 
-	if game.finished {
+	if game.finished && game.actionPause <= 0 && game.handPause <= 0 {
 		a.drawPokerResult(screen, game)
+		return
+	}
+	if game.actionPause > 0 {
+		a.drawPokerActionNotice(screen, game)
+		return
+	}
+	if game.handPause > 0 {
+		a.drawPokerHandSummary(screen, game)
+		return
+	}
+	if game.handOver {
 		return
 	}
 	raiseLabel := "レイズ $40"
@@ -118,17 +131,54 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 	text.Draw(screen, "チェック / コールで続行。各ラウンド最大4回までレイズできます。", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "チェック / コールで続行。各ラウンド最大4回までレイズできます。").Ceil()), 698, color.RGBA{193, 210, 197, 255})
 }
 
+func currentHumanHandName(game *PokerGame) string {
+	if len(game.community) < 3 {
+		return "ハイカード"
+	}
+	cards := append(append([]PokerCard{}, game.humanHole[:]...), game.community...)
+	value, ok := EvaluateBest(cards)
+	if !ok {
+		return "ハイカード"
+	}
+	return pokerHandNames[value.Category]
+}
+
+func (a *App) drawPokerActionNotice(screen *ebiten.Image, game *PokerGame) {
+	panel := image.Rect(150, 245, 810, 435)
+	a.fillRect(screen, panel, color.RGBA{5, 27, 25, 225})
+	actor := "あなたの選択"
+	if game.actionActor == PlayerAI {
+		actor = "AIの選択"
+	}
+	text.Draw(screen, actor, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, actor).Ceil()), 305, color.RGBA{193, 210, 197, 255})
+	text.Draw(screen, game.actionNotice, a.titleFont, centeredTextX(font.MeasureString(a.titleFont, game.actionNotice).Ceil()), 385, color.RGBA{255, 230, 171, 255})
+}
+
+func (a *App) drawPokerHandSummary(screen *ebiten.Image, game *PokerGame) {
+	panel := image.Rect(150, 245, 810, 435)
+	a.fillRect(screen, panel, color.RGBA{5, 27, 25, 225})
+	text.Draw(screen, game.handMessage, a.titleFont, centeredTextX(font.MeasureString(a.titleFont, game.handMessage).Ceil()), 325, color.RGBA{255, 245, 220, 255})
+	if game.showdown {
+		label := fmt.Sprintf("あなた: %s    AI: %s", pokerHandNames[game.humanHand.Category], pokerHandNames[game.aiHand.Category])
+		text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 379, color.RGBA{232, 205, 151, 255})
+	}
+}
+
 func (a *App) drawPokerResult(screen *ebiten.Image, game *PokerGame) {
 	panel := image.Rect(170, 245, 790, 560)
 	a.fillRect(screen, panel, color.RGBA{5, 27, 25, 225})
-	label := game.result
+	label := "あなたの勝ち！"
+	if game.winner == PlayerAI {
+		label = "AIの勝ち"
+	}
 	text.Draw(screen, label, a.titleFont, centeredTextX(font.MeasureString(a.titleFont, label).Ceil()), 320, color.RGBA{255, 245, 220, 255})
+	text.Draw(screen, game.result, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, game.result).Ceil()), 356, color.RGBA{193, 210, 197, 255})
 	if game.showdown {
 		label = fmt.Sprintf("あなた: %s    AI: %s", pokerHandNames[game.humanHand.Category], pokerHandNames[game.aiHand.Category])
-		text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 367, color.RGBA{232, 205, 151, 255})
+		text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 390, color.RGBA{232, 205, 151, 255})
 	}
-	label = fmt.Sprintf("ポット $%d", game.pot)
-	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 414, color.RGBA{232, 205, 151, 255})
+	label = fmt.Sprintf("あなた $%d     AI $%d", game.stacks[PlayerHuman], game.stacks[PlayerAI])
+	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 447, color.RGBA{232, 205, 151, 255})
 
 	labels := [...]string{"もう一度遊ぶ", "タイトルへ戻る"}
 	for i, rect := range pokerResultButtonBounds() {
@@ -161,7 +211,10 @@ func (s *TexasState) Update(int) pgfsm.Result {
 			NextState: &TexasState{app: s.app, game: NewPokerGame(rand.New(rand.NewSource(time.Now().UnixNano())), s.game.aiLevel)},
 		}
 	}
-	if s.game.finished {
+	delta := 1 / float64(ebiten.TPS())
+	s.elapsed += delta
+	s.game.Update(delta)
+	if s.game.finished && s.game.actionPause <= 0 && s.game.handPause <= 0 {
 		if inpututil.IsKeyJustPressed(ebiten.KeyEnter) || inpututil.IsKeyJustPressed(ebiten.KeySpace) {
 			return pgfsm.Result{
 				Code:      pgfsm.CodeChange,
@@ -184,10 +237,9 @@ func (s *TexasState) Update(int) pgfsm.Result {
 		}
 		return pgfsm.Result{}
 	}
-
-	delta := 1 / float64(ebiten.TPS())
-	s.elapsed += delta
-	s.game.Update(delta)
+	if s.game.finished || s.game.handOver || s.game.actionPause > 0 || s.game.handPause > 0 {
+		return pgfsm.Result{}
+	}
 	if s.game.turn == PlayerHuman && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		x, y := ebiten.CursorPosition()
 		point := image.Pt(x, y)

@@ -203,22 +203,31 @@ func TestPokerDealAndBettingRound(t *testing.T) {
 	if !game.HumanAct(PokerCheckCall) {
 		t.Fatal("human should be able to call the big blind")
 	}
+	if game.actionNotice != "コール $10" || game.actionPause <= 0 {
+		t.Fatalf("human action should be announced: notice=%q pause=%f", game.actionNotice, game.actionPause)
+	}
 	if game.turn != PlayerAI || game.toCall(PlayerAI) != 0 {
 		t.Fatalf("AI should have the option after the call: turn=%v call=%d", game.turn, game.toCall(PlayerAI))
 	}
+	game.Update(pokerActionPause)
 	if !game.act(PlayerAI, PokerCheckCall) {
 		t.Fatal("AI should be able to check")
 	}
-	if game.street != StreetFlop || len(game.community) != 3 || game.turn != PlayerHuman {
+	game.Update(pokerActionPause)
+	if game.street != StreetFlop || len(game.community) != 3 || game.turn != PlayerAI {
 		t.Fatalf("preflop did not advance to flop: street=%v board=%v turn=%v", game.street, game.community, game.turn)
 	}
 }
 
 func TestPokerCheckdownReachesShowdown(t *testing.T) {
 	game := NewPokerGame(rand.New(rand.NewSource(27)), 100)
-	for range 12 {
-		if game.finished {
+	for range 30 {
+		if game.handOver {
 			break
+		}
+		if game.actionPause > 0 || game.handPause > 0 {
+			game.Update(game.actionPause + game.handPause + 0.01)
+			continue
 		}
 		switch game.turn {
 		case PlayerHuman:
@@ -231,8 +240,8 @@ func TestPokerCheckdownReachesShowdown(t *testing.T) {
 			}
 		}
 	}
-	if !game.finished || !game.showdown || len(game.community) != 5 {
-		t.Fatalf("checkdown did not reach showdown: finished=%v showdown=%v board=%d", game.finished, game.showdown, len(game.community))
+	if !game.handOver || !game.showdown || len(game.community) != 5 {
+		t.Fatalf("checkdown did not reach showdown: handOver=%v showdown=%v board=%d", game.handOver, game.showdown, len(game.community))
 	}
 	if game.stacks[PlayerHuman]+game.stacks[PlayerAI] != 2000 {
 		t.Fatalf("chips were not conserved: stacks=%v", game.stacks)
@@ -244,8 +253,44 @@ func TestPokerFoldAwardsPotToOpponent(t *testing.T) {
 	if !game.HumanAct(PokerFold) {
 		t.Fatal("human should be able to fold")
 	}
-	if !game.finished || game.winner != PlayerAI || game.stacks[PlayerAI] != 1010 {
-		t.Fatalf("fold result: finished=%v winner=%v stacks=%v", game.finished, game.winner, game.stacks)
+	if !game.handOver || game.finished || game.winner != PlayerAI || game.stacks[PlayerAI] != 1010 {
+		t.Fatalf("fold result: handOver=%v finished=%v winner=%v stacks=%v", game.handOver, game.finished, game.winner, game.stacks)
+	}
+}
+
+func TestPokerStartsAnotherHandWithRemainingStacks(t *testing.T) {
+	game := NewPokerGame(rand.New(rand.NewSource(15)), 50)
+	if !game.HumanAct(PokerFold) {
+		t.Fatal("human should be able to fold")
+	}
+	game.Update(pokerActionPause)
+	if game.handPause <= 0 || game.finished {
+		t.Fatalf("non-bust hand should show its result and continue: pause=%f finished=%v", game.handPause, game.finished)
+	}
+	game.Update(pokerHandPause)
+	if game.finished || game.handOver || game.smallBlind != PlayerAI {
+		t.Fatalf("next hand did not start with rotated blind: finished=%v handOver=%v blind=%v", game.finished, game.handOver, game.smallBlind)
+	}
+	if game.stacks[PlayerHuman]+game.stacks[PlayerAI]+game.pot != 2000 {
+		t.Fatalf("chips were not carried into next hand: stacks=%v pot=%d", game.stacks, game.pot)
+	}
+}
+
+func TestPokerMatchEndsWhenAStackReachesZero(t *testing.T) {
+	game := &PokerGame{
+		turn:       PlayerHuman,
+		stacks:     [2]int{5, 100},
+		streetBets: [2]int{0, 10},
+		pot:        10,
+	}
+	if !game.HumanAct(PokerCheckCall) {
+		t.Fatal("human should be able to call all remaining chips")
+	}
+	if !game.finished || game.winner != PlayerAI || game.stacks[PlayerHuman] != 0 {
+		t.Fatalf("zero stack should end the match: finished=%v winner=%v stacks=%v", game.finished, game.winner, game.stacks)
+	}
+	if game.actionNotice != "コール $10" {
+		t.Fatalf("final action should remain visible, got %q", game.actionNotice)
 	}
 }
 
@@ -293,6 +338,16 @@ func TestPokerAIUsesHandStrengthAtMaxDifficulty(t *testing.T) {
 	}
 	if action := game.chooseAIAction(); action != PokerRaise {
 		t.Fatalf("AI with top pair at 100%% chose action %v, want raise", action)
+	}
+}
+
+func TestCurrentHumanHandNameFallsBackToHighCard(t *testing.T) {
+	game := &PokerGame{
+		humanHole: [2]PokerCard{{Rank: 13, Suit: 0}, {Rank: 10, Suit: 1}},
+		community: []PokerCard{{Rank: 2, Suit: 2}, {Rank: 5, Suit: 3}, {Rank: 8, Suit: 0}},
+	}
+	if got := currentHumanHandName(game); got != "ハイカード" {
+		t.Fatalf("hand label = %q, want ハイカード", got)
 	}
 }
 
