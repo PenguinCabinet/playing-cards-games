@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"image"
 	"math/rand"
 	"testing"
@@ -92,6 +93,22 @@ func TestCenteredTextX(t *testing.T) {
 	} {
 		if got := centeredTextX(test.width); got != test.want {
 			t.Errorf("centeredTextX(%d) = %d, want %d", test.width, got, test.want)
+		}
+	}
+}
+
+func TestEmbeddedCardImagesDecode(t *testing.T) {
+	for _, filename := range cardImageFiles {
+		data, err := cardAssets.ReadFile("assets/cards/" + filename)
+		if err != nil {
+			t.Fatalf("read %s: %v", filename, err)
+		}
+		decoded, format, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatalf("decode %s: %v", filename, err)
+		}
+		if format != "png" || decoded.Bounds().Empty() {
+			t.Errorf("%s: format=%q, bounds=%v", filename, format, decoded.Bounds())
 		}
 	}
 }
