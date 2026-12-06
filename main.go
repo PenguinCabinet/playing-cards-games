@@ -153,6 +153,10 @@ func resultButtonBounds() [2]image.Rectangle {
 	}
 }
 
+func titleStartBounds() image.Rectangle {
+	return image.Rect(screenWidth/2-138, 468, screenWidth/2+138, 528)
+}
+
 func (a *App) fillRect(screen *ebiten.Image, rect image.Rectangle, clr color.Color) {
 	op := &ebiten.DrawImageOptions{}
 	op.GeoM.Scale(float64(rect.Dx()), float64(rect.Dy()))
@@ -213,7 +217,7 @@ func (a *App) drawTitle(screen *ebiten.Image) {
 		screen.DrawImage(a.faces[face], op)
 	}
 
-	button := image.Rect(screenWidth/2-138, 468, screenWidth/2+138, 528)
+	button := titleStartBounds()
 	a.fillRect(screen, image.Rect(button.Min.X, button.Min.Y+4, button.Max.X, button.Max.Y+4), color.RGBA{4, 22, 20, 170})
 	a.fillRect(screen, button, color.RGBA{221, 179, 99, 255})
 	a.fillRect(screen, image.Rect(button.Min.X+2, button.Min.Y+2, button.Max.X-2, button.Max.Y-2), color.RGBA{37, 86, 70, 255})
@@ -223,7 +227,7 @@ func (a *App) drawTitle(screen *ebiten.Image) {
 	label = "8組のカードでAIと対戦"
 	text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 580, color.RGBA{222, 190, 125, 255})
 	text.Draw(screen, "カードをクリックしてめくります", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "カードをクリックしてめくります").Ceil()), 615, color.RGBA{193, 210, 197, 255})
-	text.Draw(screen, "ENTER またはクリックでAIレベル選択へ", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "ENTER またはクリックでAIレベル選択へ").Ceil()), 658, color.RGBA{150, 180, 164, 255})
+	text.Draw(screen, "スタートボタンをクリックしてAIレベル選択へ", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "スタートボタンをクリックしてAIレベル選択へ").Ceil()), 658, color.RGBA{150, 180, 164, 255})
 }
 
 func (a *App) drawDifficulty(screen *ebiten.Image, level int) {
@@ -398,10 +402,11 @@ type TitleState struct {
 func (s *TitleState) Init(int) {}
 
 func (s *TitleState) Update(int) pgfsm.Result {
-	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) ||
-		inpututil.IsKeyJustPressed(ebiten.KeySpace) ||
-		inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
-		return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &DifficultyState{app: s.app, level: 50}}
+	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+		x, y := ebiten.CursorPosition()
+		if image.Pt(x, y).In(titleStartBounds()) {
+			return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &DifficultyState{app: s.app, level: 50}}
+		}
 	}
 	return pgfsm.Result{}
 }
@@ -478,15 +483,32 @@ func (s *PlayState) spawnMatchEffect(pair [2]int) {
 
 func (s *PlayState) Draw(screen *ebiten.Image, _ int) {
 	s.app.drawPlay(screen, s.game, s.elapsed)
+	palette := [...]color.RGBA{
+		{255, 57, 92, 255},   // rose
+		{255, 157, 40, 255},  // orange
+		{255, 228, 55, 255},  // yellow
+		{85, 239, 105, 255},  // lime
+		{47, 224, 202, 255},  // turquoise
+		{55, 168, 255, 255},  // blue
+		{170, 105, 255, 255}, // purple
+		{255, 92, 210, 255},  // pink
+	}
 	for _, spark := range s.effects.sparks {
-		size := 3
-		alpha := uint8(255 * spark.life / effectDuration)
-		clr := color.RGBA{255, 220, 125, alpha}
-		if int(spark.life*20)%2 == 0 {
-			clr = color.RGBA{255, 250, 218, alpha}
-		}
+		fade := spark.life / effectDuration
+		alpha := uint8(255 * fade)
+		size := int(spark.size * (0.55 + fade*0.45))
 		x, y := int(spark.x), int(spark.y)
+		clr := palette[spark.colorID%len(palette)]
+		clr.A = alpha
+		glow := clr
+		glow.A = alpha / 3
+		s.app.fillRect(screen, image.Rect(x-size, y-size, x+size+1, y+size+1), glow)
 		s.app.fillRect(screen, image.Rect(x-size/2, y-size/2, x+size/2+1, y+size/2+1), clr)
+		shineSize := size / 3
+		if shineSize < 2 {
+			shineSize = 2
+		}
+		s.app.fillRect(screen, image.Rect(x-shineSize/2, y-shineSize/2, x+shineSize/2+1, y+shineSize/2+1), color.RGBA{255, 255, 240, alpha})
 	}
 }
 

@@ -113,6 +113,16 @@ func TestResultButtonsAreVisibleAndSeparate(t *testing.T) {
 	}
 }
 
+func TestTitleStartButtonBounds(t *testing.T) {
+	button := titleStartBounds()
+	if !image.Pt(screenWidth/2, 498).In(button) {
+		t.Fatal("start button should include its center")
+	}
+	if image.Pt(100, 100).In(button) {
+		t.Fatal("clicking outside the start button must not start the game")
+	}
+}
+
 func TestAIDifficultySliderMapsAndClampsValues(t *testing.T) {
 	for _, level := range []int{0, 1, 25, 50, 75, 99, 100} {
 		if got := aiDifficultyAtX(aiDifficultyKnobX(level)); got != level {
@@ -256,8 +266,15 @@ func TestAIPlaysRememberedPairAndKeepsTurnOnSuccess(t *testing.T) {
 func TestMatchEffectBurstsAndExpires(t *testing.T) {
 	var effect MatchEffect
 	effect.Burst(image.Pt(10, 20), image.Pt(30, 40))
-	if len(effect.sparks) == 0 {
-		t.Fatal("successful match should create visible particles")
+	if len(effect.sparks) != 64 {
+		t.Fatalf("successful match created %d particles, want 64", len(effect.sparks))
+	}
+	colors := make(map[int]bool)
+	for _, spark := range effect.sparks {
+		colors[spark.colorID] = true
+	}
+	if len(colors) < 8 {
+		t.Fatalf("effect uses %d colors, want a colorful burst", len(colors))
 	}
 	effect.Update(effectDuration)
 	if len(effect.sparks) != 0 {
