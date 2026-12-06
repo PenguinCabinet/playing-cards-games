@@ -7,9 +7,40 @@ import (
 )
 
 const (
-	pokerActionPause = 1.1
-	pokerHandPause   = 1.4
+	pokerStartingStack       = 1500
+	pokerStartingWalletCents = 10000
+	pokerPrizeBuyInCents     = 500
+	pokerEntryFeeCents       = 50
+	pokerBuyInCents          = pokerPrizeBuyInCents + pokerEntryFeeCents
+	pokerPrizePoolCents      = pokerPrizeBuyInCents * 2
+	pokerActionPause         = 1.1
+	pokerHandPause           = 1.4
 )
+
+var pokerBlindSchedule = [...][2]int{
+	{10, 20},
+	{15, 30},
+	{25, 50},
+	{50, 100},
+	{75, 150},
+	{100, 200},
+	{150, 300},
+	{200, 400},
+}
+
+const handsPerBlindLevel = 5
+
+func formatMoney(cents int) string {
+	return fmt.Sprintf("$%d.%02d", cents/100, cents%100)
+}
+
+func blindsForHand(handNumber int) (int, int) {
+	level := (handNumber - 1) / handsPerBlindLevel
+	if level >= len(pokerBlindSchedule) {
+		level = len(pokerBlindSchedule) - 1
+	}
+	return pokerBlindSchedule[level][0], pokerBlindSchedule[level][1]
+}
 
 type GameKind int
 
@@ -212,6 +243,9 @@ type PokerGame struct {
 	aiWait         float64
 	rng            *rand.Rand
 	smallBlind     Player
+	handNumber     int
+	smallBlindSize int
+	bigBlindSize   int
 	pendingAdvance bool
 	actionNotice   string
 	actionActor    Player
@@ -229,10 +263,10 @@ type PokerGame struct {
 }
 
 func NewPokerGame(rng *rand.Rand, aiLevel int) *PokerGame {
-	return newPokerHand(rng, aiLevel, [2]int{1000, 1000}, PlayerHuman)
+	return newPokerHand(rng, aiLevel, [2]int{pokerStartingStack, pokerStartingStack}, PlayerHuman, 1)
 }
 
-func newPokerHand(rng *rand.Rand, aiLevel int, stacks [2]int, smallBlind Player) *PokerGame {
+func newPokerHand(rng *rand.Rand, aiLevel int, stacks [2]int, smallBlind Player, handNumber int) *PokerGame {
 	if aiLevel < 0 {
 		aiLevel = 0
 	} else if aiLevel > 100 {
@@ -247,25 +281,29 @@ func newPokerHand(rng *rand.Rand, aiLevel int, stacks [2]int, smallBlind Player)
 	rng.Shuffle(len(deck), func(i, j int) {
 		deck[i], deck[j] = deck[j], deck[i]
 	})
+	smallBlindSize, bigBlindSize := blindsForHand(handNumber)
 	game := &PokerGame{
-		deck:       deck,
-		deckIndex:  4,
-		street:     StreetPreflop,
-		turn:       smallBlind,
-		stacks:     stacks,
-		aiLevel:    aiLevel,
-		aiWait:     0.65,
-		rng:        rng,
-		smallBlind: smallBlind,
+		deck:           deck,
+		deckIndex:      4,
+		street:         StreetPreflop,
+		turn:           smallBlind,
+		stacks:         stacks,
+		aiLevel:        aiLevel,
+		aiWait:         0.65,
+		rng:            rng,
+		smallBlind:     smallBlind,
+		handNumber:     handNumber,
+		smallBlindSize: smallBlindSize,
+		bigBlindSize:   bigBlindSize,
 	}
 	game.humanHole = [2]PokerCard{deck[0], deck[2]}
 	game.aiHole = [2]PokerCard{deck[1], deck[3]}
-	game.pay(smallBlind, 10)
+	game.pay(smallBlind, smallBlindSize)
 	if game.stacks[smallBlind] == 0 {
 		game.finishByBroke(Player(1 - smallBlind))
 		return game
 	}
-	game.pay(Player(1-smallBlind), 20)
+	game.pay(Player(1-smallBlind), bigBlindSize)
 	if game.stacks[1-smallBlind] == 0 {
 		game.finishByBroke(smallBlind)
 	}
@@ -273,7 +311,7 @@ func newPokerHand(rng *rand.Rand, aiLevel int, stacks [2]int, smallBlind Player)
 }
 
 func (g *PokerGame) beginNextHand() {
-	next := newPokerHand(g.rng, g.aiLevel, g.stacks, Player(1-g.smallBlind))
+	next := newPokerHand(g.rng, g.aiLevel, g.stacks, Player(1-g.smallBlind), g.handNumber+1)
 	*g = *next
 }
 
@@ -289,11 +327,24 @@ func (g *PokerGame) CanRaise(player Player) bool {
 	if g.finished || g.handOver || g.actionPause > 0 || g.handPause > 0 {
 		return false
 	}
-	target := g.streetBets[1-player] + 40
-	if target < 40 {
-		target = 40
-	}
+	target := g.betTarget(player)
 	return g.stacks[player] >= target-g.streetBets[player]
+}
+
+func (g *PokerGame) raiseIncrement() int {
+	return g.bigBlindSize * 2
+}
+
+func (g *PokerGame) betTarget(player Player) int {
+	highest := g.streetBets[0]
+	if g.streetBets[1] > highest {
+		highest = g.streetBets[1]
+	}
+	target := highest + g.raiseIncrement()
+	if highest == 0 {
+		target = g.raiseIncrement()
+	}
+	return target
 }
 
 func (g *PokerGame) HumanAct(action PokerAction) bool {
@@ -319,7 +370,7 @@ func (g *PokerGame) act(player Player, action PokerAction) bool {
 		return true
 	case PokerCheckCall:
 		if callAmount > 0 {
-			actionText = fmt.Sprintf("コール $%d", callAmount)
+			actionText = fmt.Sprintf("コール %d", callAmount)
 		} else {
 			actionText = "チェック"
 		}
@@ -329,14 +380,11 @@ func (g *PokerGame) act(player Player, action PokerAction) bool {
 		if !g.CanRaise(player) {
 			return false
 		}
-		target := g.streetBets[1-player] + 40
-		if target < 40 {
-			target = 40
-		}
+		target := g.betTarget(player)
 		if callAmount == 0 {
-			actionText = "ベット $40"
+			actionText = fmt.Sprintf("ベット %d", g.raiseIncrement())
 		} else {
-			actionText = "レイズ $40"
+			actionText = fmt.Sprintf("レイズ %d", g.raiseIncrement())
 		}
 		g.pay(player, target-g.streetBets[player])
 		g.streetBets[player] = target
@@ -581,7 +629,7 @@ func (g *PokerGame) handStrength() float64 {
 
 func (g *PokerGame) CallLabel() string {
 	if amount := g.toCall(PlayerHuman); amount > 0 {
-		return fmt.Sprintf("コール $%d", amount)
+		return fmt.Sprintf("コール %d", amount)
 	}
 	return "チェック"
 }

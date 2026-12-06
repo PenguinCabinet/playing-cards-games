@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"math/rand"
-	"time"
 
 	"github.com/PenguinCabinet/pgfsm"
 	"github.com/hajimehoshi/ebiten/v2"
@@ -52,6 +50,7 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 	text.Draw(screen, "テキサスホールデム", a.bodyFont, 24, 43, color.RGBA{255, 245, 220, 255})
 	minutes, seconds := int(elapsed)/60, int(elapsed)%60
 	text.Draw(screen, fmt.Sprintf("%02d:%02d", minutes, seconds), a.bodyFont, 858, 43, color.RGBA{255, 245, 220, 255})
+	text.Draw(screen, fmt.Sprintf("ブラインド %d/%d", game.smallBlindSize, game.bigBlindSize), a.smallFont, 335, 44, color.RGBA{232, 205, 151, 255})
 
 	table := image.Rect(175, 87, 785, 575)
 	a.fillRect(screen, table, color.RGBA{16, 79, 59, 255})
@@ -61,7 +60,8 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 	}
 	text.Draw(screen, turnText, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, turnText).Ceil()), 105, turnColor)
 
-	text.Draw(screen, fmt.Sprintf("AI   チップ $%d", game.stacks[PlayerAI]), a.smallFont, 350, 137, color.RGBA{174, 211, 225, 255})
+	text.Draw(screen, fmt.Sprintf("AI 所持金 %s", formatMoney(a.pokerWallets[PlayerAI])), a.smallFont, 245, 132, color.RGBA{174, 211, 225, 255})
+	text.Draw(screen, fmt.Sprintf("AI チップ %d", game.stacks[PlayerAI]), a.smallFont, 245, 155, color.RGBA{174, 211, 225, 255})
 	for i, card := range game.aiHole {
 		rect := image.Rect(409+i*82, 150, 481+i*82, 250)
 		a.drawPokerCard(screen, card, rect, !game.showdown)
@@ -76,12 +76,13 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 		a.drawPokerCard(screen, card, rect, false)
 	}
 	text.Draw(screen, "ポット", a.smallFont, 690, 318, color.RGBA{232, 205, 151, 255})
-	text.Draw(screen, fmt.Sprintf("$%d", game.pot), a.bodyFont, 690, 353, color.RGBA{255, 230, 171, 255})
+	text.Draw(screen, fmt.Sprintf("%d", game.pot), a.bodyFont, 690, 353, color.RGBA{255, 230, 171, 255})
 	if len(game.community) == 0 {
 		text.Draw(screen, "コミュニティカード", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "コミュニティカード").Ceil()), 337, color.RGBA{150, 180, 164, 255})
 	}
 
-	text.Draw(screen, fmt.Sprintf("あなた   チップ $%d", game.stacks[PlayerHuman]), a.smallFont, 350, 420, color.RGBA{255, 230, 171, 255})
+	text.Draw(screen, fmt.Sprintf("あなた 所持金 %s", formatMoney(a.pokerWallets[PlayerHuman])), a.smallFont, 245, 420, color.RGBA{255, 230, 171, 255})
+	text.Draw(screen, fmt.Sprintf("あなた チップ %d", game.stacks[PlayerHuman]), a.smallFont, 245, 443, color.RGBA{255, 230, 171, 255})
 	for i, card := range game.humanHole {
 		rect := image.Rect(409+i*82, 433, 481+i*82, 533)
 		a.drawPokerCard(screen, card, rect, false)
@@ -104,9 +105,9 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 	if game.handOver {
 		return
 	}
-	raiseLabel := "レイズ $40"
+	raiseLabel := fmt.Sprintf("レイズ %d", game.raiseIncrement())
 	if game.toCall(PlayerHuman) == 0 {
-		raiseLabel = "ベット $40"
+		raiseLabel = fmt.Sprintf("ベット %d", game.raiseIncrement())
 	}
 	labels := [...]string{"フォールド", game.CallLabel(), raiseLabel}
 	actions := [...]PokerAction{PokerFold, PokerCheckCall, PokerRaise}
@@ -134,7 +135,8 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 		label := labels[i]
 		text.Draw(screen, label, a.smallFont, rect.Min.X+(rect.Dx()-font.MeasureString(a.smallFont, label).Ceil())/2, rect.Min.Y+36, color.RGBA{255, 244, 215, 255})
 	}
-	text.Draw(screen, "ベット／レイズ額は $40 刻みです。", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "ベット／レイズ額は $40 刻みです。").Ceil()), 698, color.RGBA{193, 210, 197, 255})
+	betHint := fmt.Sprintf("ベット／レイズ額は %dチップ刻み。ブラインドは5ハンドごとに上がります。", game.raiseIncrement())
+	text.Draw(screen, betHint, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, betHint).Ceil()), 698, color.RGBA{193, 210, 197, 255})
 }
 
 func currentHumanHandName(game *PokerGame) string {
@@ -183,18 +185,28 @@ func (a *App) drawPokerResult(screen *ebiten.Image, game *PokerGame) {
 		label = fmt.Sprintf("あなた: %s    AI: %s", pokerHandNames[game.humanHand.Category], pokerHandNames[game.aiHand.Category])
 		text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 390, color.RGBA{232, 205, 151, 255})
 	}
-	label = fmt.Sprintf("あなた $%d     AI $%d", game.stacks[PlayerHuman], game.stacks[PlayerAI])
-	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 447, color.RGBA{232, 205, 151, 255})
+	label = fmt.Sprintf("優勝賞金 %s", formatMoney(pokerPrizePoolCents))
+	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 423, color.RGBA{232, 205, 151, 255})
+	label = fmt.Sprintf("所持金  あなた %s    AI %s", formatMoney(a.pokerWallets[PlayerHuman]), formatMoney(a.pokerWallets[PlayerAI]))
+	text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 458, color.RGBA{193, 210, 197, 255})
 
-	labels := [...]string{"もう一度遊ぶ", "タイトルへ戻る"}
+	replayLabel := "もう一度遊ぶ"
+	if !a.canEnterPokerTournament() {
+		replayLabel = "所持金不足"
+	}
+	labels := [...]string{replayLabel, "タイトルへ戻る"}
 	for i, rect := range pokerResultButtonBounds() {
 		border := color.RGBA{221, 179, 99, 255}
+		fill := color.RGBA{37, 86, 70, 255}
 		if i == 1 {
 			border = color.RGBA{151, 211, 228, 255}
+		} else if !a.canEnterPokerTournament() {
+			border = color.RGBA{77, 92, 82, 255}
+			fill = color.RGBA{48, 61, 54, 255}
 		}
 		a.fillRect(screen, image.Rect(rect.Min.X, rect.Min.Y+4, rect.Max.X, rect.Max.Y+4), color.RGBA{4, 22, 20, 170})
 		a.fillRect(screen, rect, border)
-		a.fillRect(screen, image.Rect(rect.Min.X+2, rect.Min.Y+2, rect.Max.X-2, rect.Max.Y-2), color.RGBA{37, 86, 70, 255})
+		a.fillRect(screen, image.Rect(rect.Min.X+2, rect.Min.Y+2, rect.Max.X-2, rect.Max.Y-2), fill)
 		text.Draw(screen, labels[i], a.smallFont, rect.Min.X+(rect.Dx()-font.MeasureString(a.smallFont, labels[i]).Ceil())/2, rect.Min.Y+37, color.RGBA{255, 244, 215, 255})
 	}
 }
@@ -205,23 +217,33 @@ type TexasState struct {
 	elapsed          float64
 	effects          MatchEffect
 	observedHandOver bool
+	settled          bool
 }
 
 func (s *TexasState) Init(int) {}
+
+func (s *TexasState) replayTournament() pgfsm.Result {
+	game := s.app.enterPokerTournament(s.game.aiLevel)
+	if game == nil {
+		return pgfsm.Result{}
+	}
+	return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &TexasState{app: s.app, game: game}}
+}
 
 func (s *TexasState) Update(int) pgfsm.Result {
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) || inpututil.IsKeyJustPressed(ebiten.KeyT) {
 		return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &TitleState{app: s.app}}
 	}
 	if !s.game.finished && inpututil.IsKeyJustPressed(ebiten.KeyR) {
-		return pgfsm.Result{
-			Code:      pgfsm.CodeChange,
-			NextState: &TexasState{app: s.app, game: NewPokerGame(rand.New(rand.NewSource(time.Now().UnixNano())), s.game.aiLevel)},
-		}
+		return s.replayTournament()
 	}
 	delta := 1 / float64(ebiten.TPS())
 	s.elapsed += delta
 	s.game.Update(delta)
+	if s.game.finished && !s.settled {
+		s.app.settlePokerTournament(s.game)
+		s.settled = true
+	}
 	s.effects.Update(delta)
 	if !s.game.handOver {
 		s.observedHandOver = false
@@ -233,20 +255,14 @@ func (s *TexasState) Update(int) pgfsm.Result {
 	}
 	if s.game.finished && s.game.actionPause <= 0 && s.game.handPause <= 0 {
 		if inpututil.IsKeyJustPressed(ebiten.KeyEnter) || inpututil.IsKeyJustPressed(ebiten.KeySpace) {
-			return pgfsm.Result{
-				Code:      pgfsm.CodeChange,
-				NextState: &TexasState{app: s.app, game: NewPokerGame(rand.New(rand.NewSource(time.Now().UnixNano())), s.game.aiLevel)},
-			}
+			return s.replayTournament()
 		}
 		if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 			x, y := ebiten.CursorPosition()
 			point := image.Pt(x, y)
 			buttons := pokerResultButtonBounds()
 			if point.In(buttons[0]) {
-				return pgfsm.Result{
-					Code:      pgfsm.CodeChange,
-					NextState: &TexasState{app: s.app, game: NewPokerGame(rand.New(rand.NewSource(time.Now().UnixNano())), s.game.aiLevel)},
-				}
+				return s.replayTournament()
 			}
 			if point.In(buttons[1]) {
 				return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &TitleState{app: s.app}}
