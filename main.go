@@ -194,16 +194,9 @@ func (a *App) drawCard(screen *ebiten.Image, card Card, rect image.Rectangle) {
 
 func (a *App) drawTitle(screen *ebiten.Image) {
 	screen.Fill(color.RGBA{14, 47, 43, 255})
-	a.fillRect(screen, image.Rect(0, 0, screenWidth, 8), color.RGBA{213, 173, 95, 255})
-	a.fillRect(screen, image.Rect(36, 34, screenWidth-36, screenHeight-34), color.RGBA{19, 57, 52, 255})
-	a.fillRect(screen, image.Rect(44, 42, screenWidth-44, screenHeight-42), color.RGBA{14, 47, 43, 255})
 
-	label := "CARD MEMORY  •  VS AI"
-	text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 105, color.RGBA{222, 190, 125, 255})
-	label = "神経衰弱"
+	label := "神経衰弱"
 	text.Draw(screen, label, a.titleFont, centeredTextX(font.MeasureString(a.titleFont, label).Ceil()), 186, color.RGBA{255, 245, 220, 255})
-	label = "記憶をたどって、AIとの勝負に挑もう"
-	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 228, color.RGBA{193, 210, 197, 255})
 
 	for i, face := range []int{0, 3, 6} {
 		x := screenWidth/2 - 153 + i*103
@@ -223,11 +216,6 @@ func (a *App) drawTitle(screen *ebiten.Image) {
 	a.fillRect(screen, image.Rect(button.Min.X+2, button.Min.Y+2, button.Max.X-2, button.Max.Y-2), color.RGBA{37, 86, 70, 255})
 	label = "ゲームスタート"
 	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 507, color.RGBA{255, 244, 215, 255})
-
-	label = "8組のカードでAIと対戦"
-	text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 580, color.RGBA{222, 190, 125, 255})
-	text.Draw(screen, "カードをクリックしてめくります", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "カードをクリックしてめくります").Ceil()), 615, color.RGBA{193, 210, 197, 255})
-	text.Draw(screen, "スタートボタンをクリックしてAIレベル選択へ", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "スタートボタンをクリックしてAIレベル選択へ").Ceil()), 658, color.RGBA{150, 180, 164, 255})
 }
 
 func (a *App) drawDifficulty(screen *ebiten.Image, level int) {
