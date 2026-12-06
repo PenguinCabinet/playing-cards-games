@@ -512,6 +512,10 @@ func (s *PlayState) spawnMatchEffect(pair [2]int) {
 
 func (s *PlayState) Draw(screen *ebiten.Image, _ int) {
 	s.app.drawPlay(screen, s.game, s.elapsed)
+	s.app.drawMatchEffect(screen, &s.effects)
+}
+
+func (a *App) drawMatchEffect(screen *ebiten.Image, effect *MatchEffect) {
 	palette := [...]color.RGBA{
 		{255, 57, 92, 255},   // rose
 		{255, 157, 40, 255},  // orange
@@ -522,7 +526,7 @@ func (s *PlayState) Draw(screen *ebiten.Image, _ int) {
 		{170, 105, 255, 255}, // purple
 		{255, 92, 210, 255},  // pink
 	}
-	for _, spark := range s.effects.sparks {
+	for _, spark := range effect.sparks {
 		fade := spark.life / effectDuration
 		alpha := uint8(255 * fade)
 		size := int(spark.size * (0.55 + fade*0.45))
@@ -531,13 +535,13 @@ func (s *PlayState) Draw(screen *ebiten.Image, _ int) {
 		clr.A = alpha
 		glow := clr
 		glow.A = alpha / 3
-		s.app.fillRect(screen, image.Rect(x-size, y-size, x+size+1, y+size+1), glow)
-		s.app.fillRect(screen, image.Rect(x-size/2, y-size/2, x+size/2+1, y+size/2+1), clr)
+		a.fillRect(screen, image.Rect(x-size, y-size, x+size+1, y+size+1), glow)
+		a.fillRect(screen, image.Rect(x-size/2, y-size/2, x+size/2+1, y+size/2+1), clr)
 		shineSize := size / 3
 		if shineSize < 2 {
 			shineSize = 2
 		}
-		s.app.fillRect(screen, image.Rect(x-shineSize/2, y-shineSize/2, x+shineSize/2+1, y+shineSize/2+1), color.RGBA{255, 255, 240, alpha})
+		a.fillRect(screen, image.Rect(x-shineSize/2, y-shineSize/2, x+shineSize/2+1, y+shineSize/2+1), color.RGBA{255, 255, 240, alpha})
 	}
 }
 
