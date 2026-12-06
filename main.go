@@ -45,8 +45,6 @@ var cardImageFiles = [...]string{
 	"7_of_clubs.png",
 }
 
-var aiLevels = [...]int{0, 50, 100}
-
 type App struct {
 	faces     [pairsPerGame]*ebiten.Image
 	back      *ebiten.Image
@@ -119,12 +117,33 @@ func centeredTextX(textWidth int) int {
 	return (screenWidth - textWidth) / 2
 }
 
-func difficultyOptionBounds(index int) image.Rectangle {
-	const width, gap, top, height = 144, 24, 350, 100
-	totalWidth := len(aiLevels)*width + (len(aiLevels)-1)*gap
-	left := (screenWidth - totalWidth) / 2
-	x := left + index*(width+gap)
-	return image.Rect(x, top, x+width, top+height)
+func difficultySliderBounds() image.Rectangle {
+	return image.Rect(252, 352, 708, 398)
+}
+
+func difficultySliderTrackBounds() image.Rectangle {
+	return image.Rect(270, 373, 690, 381)
+}
+
+func aiDifficultyKnobX(level int) int {
+	if level < 0 {
+		level = 0
+	} else if level > 100 {
+		level = 100
+	}
+	track := difficultySliderTrackBounds()
+	return track.Min.X + (level*(track.Dx()-1)+50)/100
+}
+
+func aiDifficultyAtX(x int) int {
+	track := difficultySliderTrackBounds()
+	span := track.Dx() - 1
+	if x < track.Min.X {
+		x = track.Min.X
+	} else if x > track.Max.X-1 {
+		x = track.Max.X - 1
+	}
+	return ((x-track.Min.X)*100 + span/2) / span
 }
 
 func resultButtonBounds() [2]image.Rectangle {
@@ -207,7 +226,7 @@ func (a *App) drawTitle(screen *ebiten.Image) {
 	text.Draw(screen, "ENTER またはクリックでAIレベル選択へ", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "ENTER またはクリックでAIレベル選択へ").Ceil()), 658, color.RGBA{150, 180, 164, 255})
 }
 
-func (a *App) drawDifficulty(screen *ebiten.Image, selected int) {
+func (a *App) drawDifficulty(screen *ebiten.Image, level int) {
 	screen.Fill(color.RGBA{14, 47, 43, 255})
 	a.fillRect(screen, image.Rect(0, 0, screenWidth, 8), color.RGBA{213, 173, 95, 255})
 	label := "AI レベル選択"
@@ -215,28 +234,38 @@ func (a *App) drawDifficulty(screen *ebiten.Image, selected int) {
 	label = "対戦相手の記憶力を選んでください"
 	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 224, color.RGBA{193, 210, 197, 255})
 
-	for i, level := range aiLevels {
-		rect := difficultyOptionBounds(i)
-		fill := color.RGBA{22, 67, 59, 255}
-		border := color.RGBA{117, 150, 122, 255}
-		if i == selected {
-			fill = color.RGBA{51, 101, 76, 255}
-			border = color.RGBA{232, 190, 100, 255}
-		}
-		a.fillRect(screen, rect, border)
-		a.fillRect(screen, image.Rect(rect.Min.X+3, rect.Min.Y+3, rect.Max.X-3, rect.Max.Y-3), fill)
-		levelText := fmt.Sprintf("%d%%", level)
-		text.Draw(screen, levelText, a.bodyFont, rect.Min.X+(rect.Dx()-font.MeasureString(a.bodyFont, levelText).Ceil())/2, rect.Min.Y+43, color.RGBA{255, 245, 220, 255})
+	label = fmt.Sprintf("AI レベル  %d%%", level)
+	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 316, color.RGBA{232, 205, 151, 255})
+
+	track := difficultySliderTrackBounds()
+	trackRect := image.Rect(track.Min.X, track.Min.Y-3, track.Max.X, track.Max.Y+3)
+	knobX := aiDifficultyKnobX(level)
+	a.fillRect(screen, trackRect, color.RGBA{51, 78, 68, 255})
+	a.fillRect(screen, image.Rect(track.Min.X, trackRect.Min.Y, knobX, trackRect.Max.Y), color.RGBA{221, 179, 99, 255})
+	for _, tickLevel := range []int{0, 50, 100} {
+		x := aiDifficultyKnobX(tickLevel)
+		a.fillRect(screen, image.Rect(x-1, track.Min.Y-9, x+2, track.Max.Y+9), color.RGBA{222, 190, 125, 255})
+	}
+	a.fillRect(screen, image.Rect(knobX-9, track.Min.Y-14, knobX+10, track.Max.Y+14), color.RGBA{247, 224, 177, 255})
+	for _, tick := range []struct {
+		level int
+		label string
+	}{{0, "0%"}, {50, "50%"}, {100, "100%"}} {
+		x := aiDifficultyKnobX(tick.level)
+		text.Draw(screen, tick.label, a.smallFont, x-font.MeasureString(a.smallFont, tick.label).Ceil()/2, 425, color.RGBA{193, 210, 197, 255})
 	}
 
-	descriptions := []string{
-		"ランダムにめくる",
-		"覚えているペアを50%で狙う",
-		"覚えているペアを必ず狙う",
+	switch level {
+	case 0:
+		label = "AIは完全ランダムにカードを選びます"
+	case 100:
+		label = "覚えているペアがあれば必ず選びます"
+	default:
+		label = fmt.Sprintf("覚えているペアを%d%%の確率で選びます", level)
 	}
-	label = descriptions[selected]
 	text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 493, color.RGBA{222, 190, 125, 255})
 	text.Draw(screen, "未知のカードしかない場合は、どのレベルでもランダムに選びます", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "未知のカードしかない場合は、どのレベルでもランダムに選びます").Ceil()), 533, color.RGBA{193, 210, 197, 255})
+	text.Draw(screen, "スライダーをドラッグ / ← → で調整", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "スライダーをドラッグ / ← → で調整").Ceil()), 562, color.RGBA{150, 180, 164, 255})
 
 	button := image.Rect(screenWidth/2-138, 584, screenWidth/2+138, 644)
 	a.fillRect(screen, image.Rect(button.Min.X, button.Min.Y+4, button.Max.X, button.Max.Y+4), color.RGBA{4, 22, 20, 170})
@@ -313,37 +342,45 @@ func (a *App) drawResult(screen *ebiten.Image, game *MatchGame, elapsed float64)
 
 type DifficultyState struct {
 	app      *App
-	selected int
+	level    int
+	dragging bool
 }
 
 func (s *DifficultyState) Init(int) {}
 
 func (s *DifficultyState) Update(int) pgfsm.Result {
-	if inpututil.IsKeyJustPressed(ebiten.KeyLeft) && s.selected > 0 {
-		s.selected--
+	if inpututil.IsKeyJustPressed(ebiten.KeyLeft) && s.level > 0 {
+		s.level--
 	}
-	if inpututil.IsKeyJustPressed(ebiten.KeyRight) && s.selected < len(aiLevels)-1 {
-		s.selected++
+	if inpututil.IsKeyJustPressed(ebiten.KeyRight) && s.level < 100 {
+		s.level++
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) || inpututil.IsKeyJustPressed(ebiten.KeySpace) {
 		return pgfsm.Result{
 			Code:      pgfsm.CodeChange,
-			NextState: &PlayState{app: s.app, game: NewMatchGame(rand.New(rand.NewSource(time.Now().UnixNano())), aiLevels[s.selected])},
+			NextState: &PlayState{app: s.app, game: NewMatchGame(rand.New(rand.NewSource(time.Now().UnixNano())), s.level)},
 		}
+	}
+	if s.dragging {
+		if ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
+			x, _ := ebiten.CursorPosition()
+			s.level = aiDifficultyAtX(x)
+			return pgfsm.Result{}
+		}
+		s.dragging = false
 	}
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		x, y := ebiten.CursorPosition()
 		point := image.Pt(x, y)
-		for index := range aiLevels {
-			if point.In(difficultyOptionBounds(index)) {
-				s.selected = index
-				return pgfsm.Result{}
-			}
+		if point.In(difficultySliderBounds()) {
+			s.dragging = true
+			s.level = aiDifficultyAtX(x)
+			return pgfsm.Result{}
 		}
 		if point.In(image.Rect(screenWidth/2-138, 584, screenWidth/2+138, 644)) {
 			return pgfsm.Result{
 				Code:      pgfsm.CodeChange,
-				NextState: &PlayState{app: s.app, game: NewMatchGame(rand.New(rand.NewSource(time.Now().UnixNano())), aiLevels[s.selected])},
+				NextState: &PlayState{app: s.app, game: NewMatchGame(rand.New(rand.NewSource(time.Now().UnixNano())), s.level)},
 			}
 		}
 	}
@@ -351,7 +388,7 @@ func (s *DifficultyState) Update(int) pgfsm.Result {
 }
 
 func (s *DifficultyState) Draw(screen *ebiten.Image, _ int) {
-	s.app.drawDifficulty(screen, s.selected)
+	s.app.drawDifficulty(screen, s.level)
 }
 
 type TitleState struct {
@@ -364,7 +401,7 @@ func (s *TitleState) Update(int) pgfsm.Result {
 	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) ||
 		inpututil.IsKeyJustPressed(ebiten.KeySpace) ||
 		inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
-		return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &DifficultyState{app: s.app, selected: 1}}
+		return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &DifficultyState{app: s.app, level: 50}}
 	}
 	return pgfsm.Result{}
 }

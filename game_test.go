@@ -113,6 +113,21 @@ func TestResultButtonsAreVisibleAndSeparate(t *testing.T) {
 	}
 }
 
+func TestAIDifficultySliderMapsAndClampsValues(t *testing.T) {
+	for _, level := range []int{0, 1, 25, 50, 75, 99, 100} {
+		if got := aiDifficultyAtX(aiDifficultyKnobX(level)); got != level {
+			t.Errorf("slider round trip for %d%% = %d%%", level, got)
+		}
+	}
+	track := difficultySliderTrackBounds()
+	if got := aiDifficultyAtX(track.Min.X - 20); got != 0 {
+		t.Errorf("slider value left of track = %d, want 0", got)
+	}
+	if got := aiDifficultyAtX(track.Max.X + 20); got != 100 {
+		t.Errorf("slider value right of track = %d, want 100", got)
+	}
+}
+
 func TestEmbeddedCardImagesDecode(t *testing.T) {
 	filenames := append(cardImageFiles[:], cardBackFile)
 	for _, filename := range filenames {
