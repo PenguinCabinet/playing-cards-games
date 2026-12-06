@@ -3,8 +3,8 @@ package main
 import "math/rand"
 
 const (
-	pairsPerGame       = 8
-	mismatchShowTime   = 0.8
+	pairsPerGame     = 8
+	mismatchShowTime = 0.8
 )
 
 type Card struct {
