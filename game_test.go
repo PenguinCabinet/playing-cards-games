@@ -113,13 +113,15 @@ func TestResultButtonsAreVisibleAndSeparate(t *testing.T) {
 	}
 }
 
-func TestTitleStartButtonBounds(t *testing.T) {
-	button := titleStartBounds()
-	if !image.Pt(screenWidth/2, 498).In(button) {
-		t.Fatal("start button should include its center")
+func TestTitleGameButtonsAreSeparateAndClickable(t *testing.T) {
+	buttons := titleGameButtonBounds()
+	if buttons[0].Overlaps(buttons[1]) {
+		t.Fatal("game selection buttons should not overlap")
 	}
-	if image.Pt(100, 100).In(button) {
-		t.Fatal("clicking outside the start button must not start the game")
+	for _, button := range buttons {
+		if !image.Pt(button.Min.X+button.Dx()/2, button.Min.Y+button.Dy()/2).In(button) {
+			t.Fatalf("button center is not clickable: %v", button)
+		}
 	}
 }
 
@@ -139,19 +141,158 @@ func TestAIDifficultySliderMapsAndClampsValues(t *testing.T) {
 }
 
 func TestEmbeddedCardImagesDecode(t *testing.T) {
-	filenames := append(cardImageFiles[:], cardBackFile)
-	for _, filename := range filenames {
-		data, err := cardAssets.ReadFile(cardImageDir + filename)
-		if err != nil {
-			t.Fatalf("read %s: %v", filename, err)
+	for suit := range pokerSuitNames {
+		for rank := range pokerRankNames {
+			filename := pokerCardFilename(PokerCard{Rank: rank + 2, Suit: suit})
+			data, err := cardAssets.ReadFile(cardImageDir + filename)
+			if err != nil {
+				t.Fatalf("read %s: %v", filename, err)
+			}
+			decoded, format, err := image.Decode(bytes.NewReader(data))
+			if err != nil {
+				t.Fatalf("decode %s: %v", filename, err)
+			}
+			if format != "png" || decoded.Bounds().Empty() {
+				t.Errorf("%s: format=%q, bounds=%v", filename, format, decoded.Bounds())
+			}
 		}
-		decoded, format, err := image.Decode(bytes.NewReader(data))
-		if err != nil {
-			t.Fatalf("decode %s: %v", filename, err)
+	}
+	data, err := cardAssets.ReadFile(cardImageDir + cardBackFile)
+	if err != nil {
+		t.Fatalf("read card back: %v", err)
+	}
+	if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
+		t.Fatalf("decode card back: %v", err)
+	}
+}
+
+func TestPokerHandRankingAndWheelStraight(t *testing.T) {
+	straightFlush, ok := EvaluateBest([]PokerCard{
+		{Rank: 10, Suit: 0}, {Rank: 11, Suit: 0}, {Rank: 12, Suit: 0}, {Rank: 13, Suit: 0}, {Rank: 14, Suit: 0},
+	})
+	if !ok || straightFlush.Category != 8 {
+		t.Fatalf("royal flush category = %d, want 8", straightFlush.Category)
+	}
+	fourOfAKind, _ := EvaluateBest([]PokerCard{
+		{Rank: 9, Suit: 0}, {Rank: 9, Suit: 1}, {Rank: 9, Suit: 2}, {Rank: 9, Suit: 3}, {Rank: 14, Suit: 0},
+	})
+	if straightFlush.Compare(fourOfAKind) <= 0 {
+		t.Fatal("straight flush should beat four of a kind")
+	}
+	wheel, _ := EvaluateBest([]PokerCard{
+		{Rank: 14, Suit: 0}, {Rank: 2, Suit: 1}, {Rank: 3, Suit: 2}, {Rank: 4, Suit: 3}, {Rank: 5, Suit: 0},
+	})
+	if wheel.Category != 4 || wheel.Kickers[0] != 5 {
+		t.Fatalf("wheel straight = %+v, want high card 5", wheel)
+	}
+}
+
+func TestPokerDealAndBettingRound(t *testing.T) {
+	game := NewPokerGame(rand.New(rand.NewSource(12)), 100)
+	if game.pot != 30 || game.stacks != [2]int{990, 980} || game.turn != PlayerHuman {
+		t.Fatalf("unexpected heads-up blinds: pot=%d stacks=%v turn=%v", game.pot, game.stacks, game.turn)
+	}
+	seen := make(map[PokerCard]bool)
+	for _, card := range append(game.humanHole[:], game.aiHole[:]...) {
+		if seen[card] {
+			t.Fatalf("duplicate hole card: %+v", card)
 		}
-		if format != "png" || decoded.Bounds().Empty() {
-			t.Errorf("%s: format=%q, bounds=%v", filename, format, decoded.Bounds())
+		seen[card] = true
+	}
+
+	if !game.HumanAct(PokerCheckCall) {
+		t.Fatal("human should be able to call the big blind")
+	}
+	if game.turn != PlayerAI || game.toCall(PlayerAI) != 0 {
+		t.Fatalf("AI should have the option after the call: turn=%v call=%d", game.turn, game.toCall(PlayerAI))
+	}
+	if !game.act(PlayerAI, PokerCheckCall) {
+		t.Fatal("AI should be able to check")
+	}
+	if game.street != StreetFlop || len(game.community) != 3 || game.turn != PlayerHuman {
+		t.Fatalf("preflop did not advance to flop: street=%v board=%v turn=%v", game.street, game.community, game.turn)
+	}
+}
+
+func TestPokerCheckdownReachesShowdown(t *testing.T) {
+	game := NewPokerGame(rand.New(rand.NewSource(27)), 100)
+	for range 12 {
+		if game.finished {
+			break
 		}
+		switch game.turn {
+		case PlayerHuman:
+			if !game.HumanAct(PokerCheckCall) {
+				t.Fatal("human check/call was rejected")
+			}
+		case PlayerAI:
+			if !game.act(PlayerAI, PokerCheckCall) {
+				t.Fatal("AI check/call was rejected")
+			}
+		}
+	}
+	if !game.finished || !game.showdown || len(game.community) != 5 {
+		t.Fatalf("checkdown did not reach showdown: finished=%v showdown=%v board=%d", game.finished, game.showdown, len(game.community))
+	}
+	if game.stacks[PlayerHuman]+game.stacks[PlayerAI] != 2000 {
+		t.Fatalf("chips were not conserved: stacks=%v", game.stacks)
+	}
+}
+
+func TestPokerFoldAwardsPotToOpponent(t *testing.T) {
+	game := NewPokerGame(rand.New(rand.NewSource(8)), 50)
+	if !game.HumanAct(PokerFold) {
+		t.Fatal("human should be able to fold")
+	}
+	if !game.finished || game.winner != PlayerAI || game.stacks[PlayerAI] != 1010 {
+		t.Fatalf("fold result: finished=%v winner=%v stacks=%v", game.finished, game.winner, game.stacks)
+	}
+}
+
+func TestPokerShowdownAwardsBestHandAndSplitsTies(t *testing.T) {
+	humanWins := &PokerGame{
+		humanHole: [2]PokerCard{{Rank: 6, Suit: 0}, {Rank: 13, Suit: 0}},
+		aiHole:    [2]PokerCard{{Rank: 14, Suit: 1}, {Rank: 14, Suit: 2}},
+		community: []PokerCard{
+			{Rank: 2, Suit: 0}, {Rank: 3, Suit: 1}, {Rank: 4, Suit: 2}, {Rank: 5, Suit: 3}, {Rank: 9, Suit: 0},
+		},
+		stacks: [2]int{900, 900},
+		pot:    200,
+	}
+	humanWins.showdownResult()
+	if humanWins.winner != PlayerHuman || humanWins.stacks[PlayerHuman] != 1100 {
+		t.Fatalf("straight should win showdown: winner=%v stacks=%v", humanWins.winner, humanWins.stacks)
+	}
+
+	tie := &PokerGame{
+		humanHole: [2]PokerCard{{Rank: 2, Suit: 1}, {Rank: 3, Suit: 2}},
+		aiHole:    [2]PokerCard{{Rank: 4, Suit: 1}, {Rank: 5, Suit: 2}},
+		community: []PokerCard{
+			{Rank: 10, Suit: 0}, {Rank: 11, Suit: 0}, {Rank: 12, Suit: 0}, {Rank: 13, Suit: 0}, {Rank: 14, Suit: 0},
+		},
+		stacks: [2]int{900, 900},
+		pot:    101,
+	}
+	tie.showdownResult()
+	if !tie.tie || tie.stacks != [2]int{950, 951} {
+		t.Fatalf("board royal flush should split pot: tie=%v stacks=%v", tie.tie, tie.stacks)
+	}
+}
+
+func TestPokerAIUsesHandStrengthAtMaxDifficulty(t *testing.T) {
+	game := &PokerGame{
+		aiHole:  [2]PokerCard{{Rank: 14, Suit: 0}, {Rank: 14, Suit: 1}},
+		aiLevel: 100,
+		stacks:  [2]int{1000, 1000},
+		rng:     rand.New(rand.NewSource(1)),
+		turn:    PlayerAI,
+		street:  StreetFlop,
+		community: []PokerCard{
+			{Rank: 2, Suit: 0}, {Rank: 7, Suit: 1}, {Rank: 10, Suit: 2},
+		},
+	}
+	if action := game.chooseAIAction(); action != PokerRaise {
+		t.Fatalf("AI with top pair at 100%% chose action %v, want raise", action)
 	}
 }
 
