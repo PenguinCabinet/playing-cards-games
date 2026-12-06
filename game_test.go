@@ -30,8 +30,8 @@ func TestNewBoardCreatesEightPairs(t *testing.T) {
 func TestFlipMatchesPair(t *testing.T) {
 	board := Board{cards: []Card{{face: 3}, {face: 3}}, first: -1, second: -1}
 
-	if !board.Flip(0) || !board.Flip(1) {
-		t.Fatal("expected both cards to flip")
+	if board.Flip(0) != FlipOpened || board.Flip(1) != FlipMatched {
+		t.Fatal("expected cards to reveal as a matching pair")
 	}
 	if !board.cards[0].matched || !board.cards[1].matched {
 		t.Fatal("matching cards should stay face up")
@@ -48,19 +48,23 @@ func TestMismatchedCardsTurnBackAfterDelay(t *testing.T) {
 	board := Board{cards: []Card{{face: 1}, {face: 2}, {face: 1}}, first: -1, second: -1}
 
 	board.Flip(0)
-	board.Flip(1)
+	if board.Flip(1) != FlipMismatch {
+		t.Fatal("expected cards not to match")
+	}
 	if !board.cards[0].revealed || !board.cards[1].revealed {
 		t.Fatal("mismatched cards should remain visible during the delay")
 	}
-	if board.Flip(2) {
+	if board.Flip(2) != FlipRejected {
 		t.Fatal("should not accept another card while a mismatch is visible")
 	}
 
-	board.Update(1)
+	if !board.Update(1) {
+		t.Fatal("mismatch should resolve after the delay")
+	}
 	if board.cards[0].revealed || board.cards[1].revealed {
 		t.Fatal("mismatched cards should turn back after the delay")
 	}
-	if board.Flip(2) != true {
+	if board.Flip(2) != FlipOpened {
 		t.Error("should accept a card after the mismatch is cleared")
 	}
 }
@@ -98,8 +102,9 @@ func TestCenteredTextX(t *testing.T) {
 }
 
 func TestEmbeddedCardImagesDecode(t *testing.T) {
-	for _, filename := range cardImageFiles {
-		data, err := cardAssets.ReadFile("assets/cards/" + filename)
+	filenames := append(cardImageFiles[:], cardBackFile)
+	for _, filename := range filenames {
+		data, err := cardAssets.ReadFile(cardImageDir + filename)
 		if err != nil {
 			t.Fatalf("read %s: %v", filename, err)
 		}
@@ -110,5 +115,125 @@ func TestEmbeddedCardImagesDecode(t *testing.T) {
 		if format != "png" || decoded.Bounds().Empty() {
 			t.Errorf("%s: format=%q, bounds=%v", filename, format, decoded.Bounds())
 		}
+	}
+}
+
+func TestAIAlwaysUsesRememberedPairAt100(t *testing.T) {
+	game := &MatchGame{
+		board:    Board{cards: []Card{{face: 1}, {face: 2}, {face: 1}, {face: 3}}, first: -1, second: -1},
+		aiLevel:  100,
+		aiMemory: []int{1, -1, 1, -1},
+		rng:      rand.New(rand.NewSource(1)),
+	}
+
+	pair := game.chooseAIPair()
+	if game.board.cards[pair[0]].face != game.board.cards[pair[1]].face {
+		t.Fatalf("AI selected non-matching cards %v at level 100", pair)
+	}
+}
+
+func TestAIUsesRememberedPairAboutHalfTheTimeAt50(t *testing.T) {
+	cards := []Card{{face: 0}, {face: 0}}
+	for face := 1; face < 9; face++ {
+		cards = append(cards, Card{face: face})
+	}
+	game := &MatchGame{
+		board:    Board{cards: cards, first: -1, second: -1},
+		aiLevel:  50,
+		aiMemory: []int{0, 0, -1, -1, -1, -1, -1, -1, -1, -1},
+		rng:      rand.New(rand.NewSource(42)),
+	}
+
+	knownPairChoices := 0
+	for range 1000 {
+		pair := game.chooseAIPair()
+		if (pair[0] == 0 && pair[1] == 1) || (pair[0] == 1 && pair[1] == 0) {
+			knownPairChoices++
+		}
+	}
+	if knownPairChoices < 450 || knownPairChoices > 580 {
+		t.Fatalf("AI chose its remembered pair %d/1000 times at 50%%", knownPairChoices)
+	}
+}
+
+func TestAIChoosesDistinctCardsWhenMemoryIsUnknown(t *testing.T) {
+	game := NewMatchGame(rand.New(rand.NewSource(1)), 100)
+	for i := range game.aiMemory {
+		game.aiMemory[i] = -1
+	}
+
+	pair := game.chooseAIPair()
+	if pair[0] == pair[1] || pair[0] < 0 || pair[1] >= len(game.board.cards) {
+		t.Fatalf("invalid random card pair: %v", pair)
+	}
+}
+
+func TestMatchGameAwardsPairAndChangesTurnAfterMiss(t *testing.T) {
+	game := &MatchGame{
+		board: Board{
+			cards:  []Card{{face: 1}, {face: 2}, {face: 1}, {face: 3}, {face: 2}, {face: 3}},
+			first:  -1,
+			second: -1,
+		},
+		turn:     PlayerHuman,
+		aiMemory: make([]int, 6),
+	}
+
+	_, _ = game.RevealHuman(0)
+	if result, _ := game.RevealHuman(2); result != FlipMatched {
+		t.Fatalf("got %v, want a matching pair", result)
+	}
+	if game.humanPairs != 1 || game.turn != PlayerHuman {
+		t.Fatalf("match should award human a pair and keep the turn: pairs=%d turn=%d", game.humanPairs, game.turn)
+	}
+
+	_, _ = game.RevealHuman(1)
+	if result, _ := game.RevealHuman(3); result != FlipMismatch {
+		t.Fatalf("got %v, want mismatch", result)
+	}
+	game.Update(1)
+	if game.turn != PlayerAI {
+		t.Fatalf("turn after a resolved miss = %d, want AI", game.turn)
+	}
+	if game.aiMemory[1] != 2 || game.aiMemory[3] != 3 {
+		t.Fatalf("AI did not remember revealed cards: %v", game.aiMemory)
+	}
+}
+
+func TestAIPlaysRememberedPairAndKeepsTurnOnSuccess(t *testing.T) {
+	game := &MatchGame{
+		board: Board{
+			cards:  []Card{{face: 1}, {face: 1}, {face: 2}, {face: 3}},
+			first:  -1,
+			second: -1,
+		},
+		turn:     PlayerAI,
+		aiLevel:  100,
+		aiMemory: []int{1, 1, -1, -1},
+		aiPlan:   [2]int{-1, -1},
+		rng:      rand.New(rand.NewSource(7)),
+	}
+
+	if result, _ := game.Update(0); result != FlipOpened {
+		t.Fatalf("first AI flip = %v, want opened", result)
+	}
+	result, pair := game.Update(0.5)
+	if result != FlipMatched {
+		t.Fatalf("second AI flip = %v, want match", result)
+	}
+	if game.aiPairs != 1 || game.turn != PlayerAI || pair[0] == pair[1] {
+		t.Fatalf("AI match state: pairs=%d turn=%d pair=%v", game.aiPairs, game.turn, pair)
+	}
+}
+
+func TestMatchEffectBurstsAndExpires(t *testing.T) {
+	var effect MatchEffect
+	effect.Burst(image.Pt(10, 20), image.Pt(30, 40))
+	if len(effect.sparks) == 0 {
+		t.Fatal("successful match should create visible particles")
+	}
+	effect.Update(effectDuration)
+	if len(effect.sparks) != 0 {
+		t.Fatalf("effect still has %d particles after its lifetime", len(effect.sparks))
 	}
 }

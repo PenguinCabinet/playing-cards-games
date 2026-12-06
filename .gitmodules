@@ -1,0 +1,3 @@
+[submodule "assets/playing-cards-images"]
+	path = assets/playing-cards-images
+	url = https://github.com/PenguinCabinet/playing-cards-images.git

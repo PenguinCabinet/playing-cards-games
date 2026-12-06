@@ -27,9 +27,11 @@ const (
 	cardHeight   = 132
 	cardGap      = 14
 	cardsTop     = 100
+	cardImageDir = "assets/playing-cards-images/cards/png/"
+	cardBackFile = "card_back.png"
 )
 
-//go:embed assets/cards/*.png
+//go:embed assets/playing-cards-images/cards/png/*.png
 var cardAssets embed.FS
 
 var cardImageFiles = [...]string{
@@ -43,8 +45,11 @@ var cardImageFiles = [...]string{
 	"7_of_clubs.png",
 }
 
+var aiLevels = [...]int{0, 50, 100}
+
 type App struct {
 	faces     [pairsPerGame]*ebiten.Image
+	back      *ebiten.Image
 	pixel     *ebiten.Image
 	titleFont font.Face
 	bodyFont  font.Face
@@ -56,7 +61,7 @@ func NewApp() (*App, error) {
 	app.pixel.Fill(color.White)
 
 	for i, filename := range cardImageFiles {
-		data, err := cardAssets.ReadFile("assets/cards/" + filename)
+		data, err := cardAssets.ReadFile(cardImageDir + filename)
 		if err != nil {
 			return nil, fmt.Errorf("read card image %s: %w", filename, err)
 		}
@@ -66,6 +71,15 @@ func NewApp() (*App, error) {
 		}
 		app.faces[i] = ebiten.NewImageFromImage(source)
 	}
+	backData, err := cardAssets.ReadFile(cardImageDir + cardBackFile)
+	if err != nil {
+		return nil, fmt.Errorf("read card back image: %w", err)
+	}
+	backSource, _, err := image.Decode(bytes.NewReader(backData))
+	if err != nil {
+		return nil, fmt.Errorf("decode card back image: %w", err)
+	}
+	app.back = ebiten.NewImageFromImage(backSource)
 
 	parsedFont, err := opentype.Parse(fonts.MPlus1pRegular_ttf)
 	if err != nil {
@@ -105,6 +119,14 @@ func centeredTextX(textWidth int) int {
 	return (screenWidth - textWidth) / 2
 }
 
+func difficultyOptionBounds(index int) image.Rectangle {
+	const width, gap, top, height = 144, 24, 350, 100
+	totalWidth := len(aiLevels)*width + (len(aiLevels)-1)*gap
+	left := (screenWidth - totalWidth) / 2
+	x := left + index*(width+gap)
+	return image.Rect(x, top, x+width, top+height)
+}
+
 func (a *App) fillRect(screen *ebiten.Image, rect image.Rectangle, clr color.Color) {
 	op := &ebiten.DrawImageOptions{}
 	op.GeoM.Scale(float64(rect.Dx()), float64(rect.Dy()))
@@ -116,18 +138,12 @@ func (a *App) fillRect(screen *ebiten.Image, rect image.Rectangle, clr color.Col
 func (a *App) drawCardBack(screen *ebiten.Image, rect image.Rectangle) {
 	a.fillRect(screen, image.Rect(rect.Min.X+3, rect.Min.Y+5, rect.Max.X+3, rect.Max.Y+5), color.RGBA{4, 20, 20, 130})
 	a.fillRect(screen, rect, color.RGBA{232, 190, 100, 255})
-	a.fillRect(screen, image.Rect(rect.Min.X+3, rect.Min.Y+3, rect.Max.X-3, rect.Max.Y-3), color.RGBA{21, 51, 76, 255})
-	a.fillRect(screen, image.Rect(rect.Min.X+7, rect.Min.Y+7, rect.Max.X-7, rect.Max.Y-7), color.RGBA{29, 73, 101, 255})
-
-	for y := rect.Min.Y + 15; y < rect.Max.Y-12; y += 14 {
-		for x := rect.Min.X + 14 + ((y/14)%2)*7; x < rect.Max.X-10; x += 16 {
-			a.fillRect(screen, image.Rect(x, y, x+3, y+3), color.RGBA{226, 186, 112, 220})
-		}
-	}
-	a.fillRect(screen, image.Rect(rect.Min.X+10, rect.Min.Y+10, rect.Max.X-10, rect.Min.Y+12), color.RGBA{240, 211, 151, 255})
-	a.fillRect(screen, image.Rect(rect.Min.X+10, rect.Max.Y-12, rect.Max.X-10, rect.Max.Y-10), color.RGBA{240, 211, 151, 255})
-	a.fillRect(screen, image.Rect(rect.Min.X+10, rect.Min.Y+10, rect.Min.X+12, rect.Max.Y-10), color.RGBA{240, 211, 151, 255})
-	a.fillRect(screen, image.Rect(rect.Max.X-12, rect.Min.Y+10, rect.Max.X-10, rect.Max.Y-10), color.RGBA{240, 211, 151, 255})
+	inner := image.Rect(rect.Min.X+2, rect.Min.Y+2, rect.Max.X-2, rect.Max.Y-2)
+	op := &ebiten.DrawImageOptions{}
+	width, height := a.back.Size()
+	op.GeoM.Scale(float64(inner.Dx())/float64(width), float64(inner.Dy())/float64(height))
+	op.GeoM.Translate(float64(inner.Min.X), float64(inner.Min.Y))
+	screen.DrawImage(a.back, op)
 }
 
 func (a *App) drawCard(screen *ebiten.Image, card Card, rect image.Rectangle) {
@@ -146,17 +162,17 @@ func (a *App) drawCard(screen *ebiten.Image, card Card, rect image.Rectangle) {
 	screen.DrawImage(a.faces[card.face], imageOp)
 }
 
-func (a *App) drawTitle(screen *ebiten.Image) {
+func (a *App) drawTitle(screen *ebiten.Image, aiLevel int) {
 	screen.Fill(color.RGBA{14, 47, 43, 255})
 	a.fillRect(screen, image.Rect(0, 0, screenWidth, 8), color.RGBA{213, 173, 95, 255})
 	a.fillRect(screen, image.Rect(36, 34, screenWidth-36, screenHeight-34), color.RGBA{19, 57, 52, 255})
 	a.fillRect(screen, image.Rect(44, 42, screenWidth-44, screenHeight-42), color.RGBA{14, 47, 43, 255})
 
-	label := "CARD MEMORY"
+	label := "CARD MEMORY  •  VS AI"
 	text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 105, color.RGBA{222, 190, 125, 255})
 	label = "神経衰弱"
 	text.Draw(screen, label, a.titleFont, centeredTextX(font.MeasureString(a.titleFont, label).Ceil()), 186, color.RGBA{255, 245, 220, 255})
-	label = "記憶をたどって、すべてのペアを見つけよう"
+	label = "記憶をたどって、AIとの勝負に挑もう"
 	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 228, color.RGBA{193, 210, 197, 255})
 
 	for i, face := range []int{0, 3, 6} {
@@ -178,64 +194,145 @@ func (a *App) drawTitle(screen *ebiten.Image) {
 	label = "ゲームスタート"
 	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 507, color.RGBA{255, 244, 215, 255})
 
-	label = "16枚のカード / 8組"
+	label = fmt.Sprintf("AI レベル: %d%%", aiLevel)
 	text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 580, color.RGBA{222, 190, 125, 255})
-	label = "カードをクリックしてめくります"
-	text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 615, color.RGBA{193, 210, 197, 255})
-	label = "ENTER またはクリックでスタート"
-	text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 658, color.RGBA{150, 180, 164, 255})
+	text.Draw(screen, "カードをクリックしてめくります", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "カードをクリックしてめくります").Ceil()), 615, color.RGBA{193, 210, 197, 255})
+	text.Draw(screen, "ENTER またはクリックでスタート", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "ENTER またはクリックでスタート").Ceil()), 658, color.RGBA{150, 180, 164, 255})
 }
 
-func (a *App) drawPlay(screen *ebiten.Image, board *Board, elapsed float64) {
+func (a *App) drawDifficulty(screen *ebiten.Image, selected int) {
+	screen.Fill(color.RGBA{14, 47, 43, 255})
+	a.fillRect(screen, image.Rect(0, 0, screenWidth, 8), color.RGBA{213, 173, 95, 255})
+	label := "AI レベル選択"
+	text.Draw(screen, label, a.titleFont, centeredTextX(font.MeasureString(a.titleFont, label).Ceil()), 174, color.RGBA{255, 245, 220, 255})
+	label = "対戦相手の記憶力を選んでください"
+	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 224, color.RGBA{193, 210, 197, 255})
+
+	for i, level := range aiLevels {
+		rect := difficultyOptionBounds(i)
+		fill := color.RGBA{22, 67, 59, 255}
+		border := color.RGBA{117, 150, 122, 255}
+		if i == selected {
+			fill = color.RGBA{51, 101, 76, 255}
+			border = color.RGBA{232, 190, 100, 255}
+		}
+		a.fillRect(screen, rect, border)
+		a.fillRect(screen, image.Rect(rect.Min.X+3, rect.Min.Y+3, rect.Max.X-3, rect.Max.Y-3), fill)
+		levelText := fmt.Sprintf("%d%%", level)
+		text.Draw(screen, levelText, a.bodyFont, rect.Min.X+(rect.Dx()-font.MeasureString(a.bodyFont, levelText).Ceil())/2, rect.Min.Y+43, color.RGBA{255, 245, 220, 255})
+	}
+
+	descriptions := []string{
+		"ランダムにめくる",
+		"覚えているペアを50%で狙う",
+		"覚えているペアを必ず狙う",
+	}
+	label = descriptions[selected]
+	text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 493, color.RGBA{222, 190, 125, 255})
+	text.Draw(screen, "未知のカードしかない場合は、どのレベルでもランダムに選びます", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "未知のカードしかない場合は、どのレベルでもランダムに選びます").Ceil()), 533, color.RGBA{193, 210, 197, 255})
+
+	button := image.Rect(screenWidth/2-138, 584, screenWidth/2+138, 644)
+	a.fillRect(screen, image.Rect(button.Min.X, button.Min.Y+4, button.Max.X, button.Max.Y+4), color.RGBA{4, 22, 20, 170})
+	a.fillRect(screen, button, color.RGBA{221, 179, 99, 255})
+	a.fillRect(screen, image.Rect(button.Min.X+2, button.Min.Y+2, button.Max.X-2, button.Max.Y-2), color.RGBA{37, 86, 70, 255})
+	label = "このレベルで開始"
+	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 623, color.RGBA{255, 244, 215, 255})
+	text.Draw(screen, "← → で選択 / ENTER で決定", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "← → で選択 / ENTER で決定").Ceil()), 685, color.RGBA{150, 180, 164, 255})
+}
+
+func (a *App) drawPlay(screen *ebiten.Image, game *MatchGame, elapsed float64) {
 	screen.Fill(color.RGBA{14, 47, 43, 255})
 	a.fillRect(screen, image.Rect(0, 0, screenWidth, 78), color.RGBA{10, 37, 34, 255})
 	a.fillRect(screen, image.Rect(0, 76, screenWidth, 79), color.RGBA{213, 173, 95, 255})
-	text.Draw(screen, "神経衰弱", a.bodyFont, 28, 43, color.RGBA{255, 245, 220, 255})
+	text.Draw(screen, "神経衰弱", a.bodyFont, 24, 43, color.RGBA{255, 245, 220, 255})
 
-	pairs := 0
-	for _, card := range board.cards {
-		if card.matched {
-			pairs++
-		}
+	turnText, turnColor := "あなたのターン", color.RGBA{255, 230, 171, 255}
+	if game.turn == PlayerAI {
+		turnText, turnColor = "AI のターン", color.RGBA{151, 211, 228, 255}
 	}
-	text.Draw(screen, fmt.Sprintf("ペア %02d / %02d", pairs/2, pairsPerGame), a.smallFont, 670, 38, color.RGBA{232, 205, 151, 255})
-	text.Draw(screen, fmt.Sprintf("手数 %02d", board.moves), a.smallFont, 670, 62, color.RGBA{232, 205, 151, 255})
+	text.Draw(screen, turnText, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, turnText).Ceil()), 43, turnColor)
+	text.Draw(screen, fmt.Sprintf("あなた %d組", game.humanPairs), a.smallFont, 625, 35, color.RGBA{232, 205, 151, 255})
+	text.Draw(screen, fmt.Sprintf("AI %d組", game.aiPairs), a.smallFont, 625, 61, color.RGBA{174, 211, 225, 255})
 	minutes, seconds := int(elapsed)/60, int(elapsed)%60
 	text.Draw(screen, fmt.Sprintf("%02d:%02d", minutes, seconds), a.bodyFont, 845, 47, color.RGBA{255, 245, 220, 255})
 
-	for index, card := range board.cards {
+	for index, card := range game.board.cards {
 		a.drawCard(screen, card, cardBounds(index))
 	}
-	text.Draw(screen, "ESC : タイトルへ戻る", a.smallFont, 28, screenHeight-18, color.RGBA{150, 180, 164, 255})
+	text.Draw(screen, fmt.Sprintf("AI レベル %d%%  •  ESC: タイトル", game.aiLevel), a.smallFont, 24, screenHeight-18, color.RGBA{150, 180, 164, 255})
+	text.Draw(screen, fmt.Sprintf("手数 %d", game.board.moves), a.smallFont, 820, screenHeight-18, color.RGBA{150, 180, 164, 255})
 }
 
-func (a *App) drawResult(screen *ebiten.Image, moves int, elapsed float64) {
+func (a *App) drawResult(screen *ebiten.Image, game *MatchGame, elapsed float64) {
 	screen.Fill(color.RGBA{14, 47, 43, 255})
 	a.fillRect(screen, image.Rect(0, 0, screenWidth, 8), color.RGBA{213, 173, 95, 255})
 	a.fillRect(screen, image.Rect(88, 68, screenWidth-88, screenHeight-68), color.RGBA{19, 57, 52, 255})
 	a.fillRect(screen, image.Rect(96, 76, screenWidth-96, screenHeight-76), color.RGBA{14, 47, 43, 255})
-	label := "ALL PAIRS FOUND"
-	text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 185, color.RGBA{222, 190, 125, 255})
-	label = "ゲームクリア！"
-	text.Draw(screen, label, a.titleFont, centeredTextX(font.MeasureString(a.titleFont, label).Ceil()), 270, color.RGBA{255, 245, 220, 255})
+	label := "対戦結果"
+	text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 176, color.RGBA{222, 190, 125, 255})
+	if game.humanPairs > game.aiPairs {
+		label = "あなたの勝ち！"
+	} else if game.humanPairs < game.aiPairs {
+		label = "AI の勝ち"
+	} else {
+		label = "引き分け"
+	}
+	text.Draw(screen, label, a.titleFont, centeredTextX(font.MeasureString(a.titleFont, label).Ceil()), 263, color.RGBA{255, 245, 220, 255})
+	label = fmt.Sprintf("あなた %d組    AI %d組", game.humanPairs, game.aiPairs)
+	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 340, color.RGBA{232, 205, 151, 255})
 	minutes, seconds := int(elapsed)/60, int(elapsed)%60
-	label = fmt.Sprintf("手数  %d 回", moves)
-	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 348, color.RGBA{232, 205, 151, 255})
-	label = fmt.Sprintf("タイム  %02d:%02d", minutes, seconds)
-	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 390, color.RGBA{232, 205, 151, 255})
+	label = fmt.Sprintf("手数 %d回    タイム %02d:%02d", game.board.moves, minutes, seconds)
+	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 388, color.RGBA{232, 205, 151, 255})
 
-	button := image.Rect(screenWidth/2-138, 460, screenWidth/2+138, 520)
+	button := image.Rect(screenWidth/2-138, 465, screenWidth/2+138, 525)
 	a.fillRect(screen, image.Rect(button.Min.X, button.Min.Y+4, button.Max.X, button.Max.Y+4), color.RGBA{4, 22, 20, 170})
 	a.fillRect(screen, button, color.RGBA{221, 179, 99, 255})
 	a.fillRect(screen, image.Rect(button.Min.X+2, button.Min.Y+2, button.Max.X-2, button.Max.Y-2), color.RGBA{37, 86, 70, 255})
 	label = "もう一度遊ぶ"
-	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 499, color.RGBA{255, 244, 215, 255})
-	label = "ENTER またはクリックで再スタート"
-	text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 574, color.RGBA{150, 180, 164, 255})
+	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 504, color.RGBA{255, 244, 215, 255})
+	text.Draw(screen, "ENTER またはクリックで再スタート", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "ENTER またはクリックで再スタート").Ceil()), 579, color.RGBA{150, 180, 164, 255})
+}
+
+type DifficultyState struct {
+	app      *App
+	selected int
+}
+
+func (s *DifficultyState) Init(int) {}
+
+func (s *DifficultyState) Update(int) pgfsm.Result {
+	if inpututil.IsKeyJustPressed(ebiten.KeyLeft) && s.selected > 0 {
+		s.selected--
+	}
+	if inpututil.IsKeyJustPressed(ebiten.KeyRight) && s.selected < len(aiLevels)-1 {
+		s.selected++
+	}
+	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) || inpututil.IsKeyJustPressed(ebiten.KeySpace) {
+		return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &TitleState{app: s.app, aiLevel: aiLevels[s.selected]}}
+	}
+	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+		x, y := ebiten.CursorPosition()
+		point := image.Pt(x, y)
+		for index := range aiLevels {
+			if point.In(difficultyOptionBounds(index)) {
+				s.selected = index
+				return pgfsm.Result{}
+			}
+		}
+		if point.In(image.Rect(screenWidth/2-138, 584, screenWidth/2+138, 644)) {
+			return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &TitleState{app: s.app, aiLevel: aiLevels[s.selected]}}
+		}
+	}
+	return pgfsm.Result{}
+}
+
+func (s *DifficultyState) Draw(screen *ebiten.Image, _ int) {
+	s.app.drawDifficulty(screen, s.selected)
 }
 
 type TitleState struct {
-	app *App
+	app     *App
+	aiLevel int
 }
 
 func (s *TitleState) Init(int) {}
@@ -246,62 +343,99 @@ func (s *TitleState) Update(int) pgfsm.Result {
 		inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		return pgfsm.Result{
 			Code:      pgfsm.CodeChange,
-			NextState: &PlayState{app: s.app, board: NewBoard(rand.New(rand.NewSource(time.Now().UnixNano())))},
+			NextState: &PlayState{app: s.app, game: NewMatchGame(rand.New(rand.NewSource(time.Now().UnixNano())), s.aiLevel)},
 		}
 	}
 	return pgfsm.Result{}
 }
 
 func (s *TitleState) Draw(screen *ebiten.Image, _ int) {
-	s.app.drawTitle(screen)
+	s.app.drawTitle(screen, s.aiLevel)
 }
 
 type PlayState struct {
-	app     *App
-	board   Board
-	elapsed float64
+	app         *App
+	game        *MatchGame
+	elapsed     float64
+	finishDelay float64
+	effects     MatchEffect
 }
 
 func (s *PlayState) Init(int) {}
 
 func (s *PlayState) Update(int) pgfsm.Result {
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
-		return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &TitleState{app: s.app}}
+		return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &TitleState{app: s.app, aiLevel: s.game.aiLevel}}
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyR) {
 		return pgfsm.Result{
 			Code:      pgfsm.CodeChange,
-			NextState: &PlayState{app: s.app, board: NewBoard(rand.New(rand.NewSource(time.Now().UnixNano())))},
+			NextState: &PlayState{app: s.app, game: NewMatchGame(rand.New(rand.NewSource(time.Now().UnixNano())), s.game.aiLevel)},
 		}
 	}
 
-	s.elapsed += 1 / float64(ebiten.TPS())
-	s.board.Update(1 / float64(ebiten.TPS()))
-	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+	delta := 1 / float64(ebiten.TPS())
+	s.elapsed += delta
+	if result, pair := s.game.Update(delta); result == FlipMatched {
+		s.spawnMatchEffect(pair)
+	}
+	s.effects.Update(delta)
+
+	if !s.game.board.Complete() && s.game.turn == PlayerHuman && !s.game.board.resolving &&
+		inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		x, y := ebiten.CursorPosition()
-		for index := range s.board.cards {
+		for index := range s.game.board.cards {
 			if image.Pt(x, y).In(cardBounds(index)) {
-				s.board.Flip(index)
+				result, pair := s.game.RevealHuman(index)
+				if result == FlipMatched {
+					s.spawnMatchEffect(pair)
+				}
 				break
 			}
 		}
 	}
-	if s.board.Complete() {
-		return pgfsm.Result{
-			Code:      pgfsm.CodeChange,
-			NextState: &ResultState{app: s.app, moves: s.board.moves, elapsed: s.elapsed},
+	if s.game.board.Complete() {
+		if s.finishDelay == 0 {
+			s.finishDelay = effectDuration
 		}
+		s.finishDelay -= delta
+		if s.finishDelay <= 0 {
+			return pgfsm.Result{
+				Code:      pgfsm.CodeChange,
+				NextState: &ResultState{app: s.app, game: s.game, elapsed: s.elapsed},
+			}
+		}
+	} else {
+		s.finishDelay = 0
 	}
 	return pgfsm.Result{}
 }
 
+func (s *PlayState) spawnMatchEffect(pair [2]int) {
+	first, second := cardBounds(pair[0]), cardBounds(pair[1])
+	s.effects.Burst(
+		image.Pt(first.Min.X+first.Dx()/2, first.Min.Y+first.Dy()/2),
+		image.Pt(second.Min.X+second.Dx()/2, second.Min.Y+second.Dy()/2),
+	)
+}
+
 func (s *PlayState) Draw(screen *ebiten.Image, _ int) {
-	s.app.drawPlay(screen, &s.board, s.elapsed)
+	s.app.drawPlay(screen, s.game, s.elapsed)
+	for _, spark := range s.effects.sparks {
+		size := 3
+		alpha := uint8(255 * spark.life / effectDuration)
+		clr := color.RGBA{255, 220, 125, alpha}
+		if int(spark.life*20)%2 == 0 {
+			clr = color.RGBA{255, 250, 218, alpha}
+		}
+		x, y := int(spark.x), int(spark.y)
+		s.app.fillRect(screen, image.Rect(x-size/2, y-size/2, x+size/2+1, y+size/2+1), clr)
+	}
 }
 
 type ResultState struct {
 	app     *App
-	moves   int
+	game    *MatchGame
 	elapsed float64
 }
 
@@ -309,21 +443,21 @@ func (s *ResultState) Init(int) {}
 
 func (s *ResultState) Update(int) pgfsm.Result {
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
-		return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &TitleState{app: s.app}}
+		return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &TitleState{app: s.app, aiLevel: s.game.aiLevel}}
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) ||
 		inpututil.IsKeyJustPressed(ebiten.KeySpace) ||
 		inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		return pgfsm.Result{
 			Code:      pgfsm.CodeChange,
-			NextState: &PlayState{app: s.app, board: NewBoard(rand.New(rand.NewSource(time.Now().UnixNano())))},
+			NextState: &PlayState{app: s.app, game: NewMatchGame(rand.New(rand.NewSource(time.Now().UnixNano())), s.game.aiLevel)},
 		}
 	}
 	return pgfsm.Result{}
 }
 
 func (s *ResultState) Draw(screen *ebiten.Image, _ int) {
-	s.app.drawResult(screen, s.moves, s.elapsed)
+	s.app.drawResult(screen, s.game, s.elapsed)
 }
 
 func main() {
@@ -336,7 +470,7 @@ func main() {
 	ebiten.SetWindowTitle("神経衰弱 | Memory Match")
 
 	machine := &pgfsm.Machine{LayoutWidth: screenWidth, LayoutHeight: screenHeight}
-	machine.StateAdd(&TitleState{app: app})
+	machine.StateAdd(&DifficultyState{app: app, selected: 1})
 	if err := ebiten.RunGame(machine); err != nil {
 		log.Fatal(err)
 	}
