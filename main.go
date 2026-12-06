@@ -162,7 +162,7 @@ func (a *App) drawCard(screen *ebiten.Image, card Card, rect image.Rectangle) {
 	screen.DrawImage(a.faces[card.face], imageOp)
 }
 
-func (a *App) drawTitle(screen *ebiten.Image, aiLevel int) {
+func (a *App) drawTitle(screen *ebiten.Image) {
 	screen.Fill(color.RGBA{14, 47, 43, 255})
 	a.fillRect(screen, image.Rect(0, 0, screenWidth, 8), color.RGBA{213, 173, 95, 255})
 	a.fillRect(screen, image.Rect(36, 34, screenWidth-36, screenHeight-34), color.RGBA{19, 57, 52, 255})
@@ -194,10 +194,10 @@ func (a *App) drawTitle(screen *ebiten.Image, aiLevel int) {
 	label = "ゲームスタート"
 	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 507, color.RGBA{255, 244, 215, 255})
 
-	label = fmt.Sprintf("AI レベル: %d%%", aiLevel)
+	label = "8組のカードでAIと対戦"
 	text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 580, color.RGBA{222, 190, 125, 255})
 	text.Draw(screen, "カードをクリックしてめくります", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "カードをクリックしてめくります").Ceil()), 615, color.RGBA{193, 210, 197, 255})
-	text.Draw(screen, "ENTER またはクリックでスタート", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "ENTER またはクリックでスタート").Ceil()), 658, color.RGBA{150, 180, 164, 255})
+	text.Draw(screen, "ENTER またはクリックでAIレベル選択へ", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "ENTER またはクリックでAIレベル選択へ").Ceil()), 658, color.RGBA{150, 180, 164, 255})
 }
 
 func (a *App) drawDifficulty(screen *ebiten.Image, selected int) {
@@ -308,7 +308,10 @@ func (s *DifficultyState) Update(int) pgfsm.Result {
 		s.selected++
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) || inpututil.IsKeyJustPressed(ebiten.KeySpace) {
-		return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &TitleState{app: s.app, aiLevel: aiLevels[s.selected]}}
+		return pgfsm.Result{
+			Code:      pgfsm.CodeChange,
+			NextState: &PlayState{app: s.app, game: NewMatchGame(rand.New(rand.NewSource(time.Now().UnixNano())), aiLevels[s.selected])},
+		}
 	}
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		x, y := ebiten.CursorPosition()
@@ -320,7 +323,10 @@ func (s *DifficultyState) Update(int) pgfsm.Result {
 			}
 		}
 		if point.In(image.Rect(screenWidth/2-138, 584, screenWidth/2+138, 644)) {
-			return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &TitleState{app: s.app, aiLevel: aiLevels[s.selected]}}
+			return pgfsm.Result{
+				Code:      pgfsm.CodeChange,
+				NextState: &PlayState{app: s.app, game: NewMatchGame(rand.New(rand.NewSource(time.Now().UnixNano())), aiLevels[s.selected])},
+			}
 		}
 	}
 	return pgfsm.Result{}
@@ -331,8 +337,7 @@ func (s *DifficultyState) Draw(screen *ebiten.Image, _ int) {
 }
 
 type TitleState struct {
-	app     *App
-	aiLevel int
+	app *App
 }
 
 func (s *TitleState) Init(int) {}
@@ -341,16 +346,13 @@ func (s *TitleState) Update(int) pgfsm.Result {
 	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) ||
 		inpututil.IsKeyJustPressed(ebiten.KeySpace) ||
 		inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
-		return pgfsm.Result{
-			Code:      pgfsm.CodeChange,
-			NextState: &PlayState{app: s.app, game: NewMatchGame(rand.New(rand.NewSource(time.Now().UnixNano())), s.aiLevel)},
-		}
+		return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &DifficultyState{app: s.app, selected: 1}}
 	}
 	return pgfsm.Result{}
 }
 
 func (s *TitleState) Draw(screen *ebiten.Image, _ int) {
-	s.app.drawTitle(screen, s.aiLevel)
+	s.app.drawTitle(screen)
 }
 
 type PlayState struct {
@@ -365,7 +367,7 @@ func (s *PlayState) Init(int) {}
 
 func (s *PlayState) Update(int) pgfsm.Result {
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
-		return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &TitleState{app: s.app, aiLevel: s.game.aiLevel}}
+		return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &TitleState{app: s.app}}
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyR) {
 		return pgfsm.Result{
@@ -443,7 +445,7 @@ func (s *ResultState) Init(int) {}
 
 func (s *ResultState) Update(int) pgfsm.Result {
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
-		return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &TitleState{app: s.app, aiLevel: s.game.aiLevel}}
+		return pgfsm.Result{Code: pgfsm.CodeChange, NextState: &TitleState{app: s.app}}
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) ||
 		inpututil.IsKeyJustPressed(ebiten.KeySpace) ||
@@ -470,7 +472,7 @@ func main() {
 	ebiten.SetWindowTitle("神経衰弱 | Memory Match")
 
 	machine := &pgfsm.Machine{LayoutWidth: screenWidth, LayoutHeight: screenHeight}
-	machine.StateAdd(&DifficultyState{app: app, selected: 1})
+	machine.StateAdd(&TitleState{app: app})
 	if err := ebiten.RunGame(machine); err != nil {
 		log.Fatal(err)
 	}
