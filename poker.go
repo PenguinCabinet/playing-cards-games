@@ -7,9 +7,8 @@ import (
 )
 
 const (
-	maxRaisesPerStreet = 4
-	pokerActionPause   = 1.1
-	pokerHandPause     = 1.4
+	pokerActionPause = 1.1
+	pokerHandPause   = 1.4
 )
 
 type GameKind int
@@ -198,36 +197,35 @@ const (
 )
 
 type PokerGame struct {
-	humanHole        [2]PokerCard
-	aiHole           [2]PokerCard
-	community        []PokerCard
-	deck             []PokerCard
-	deckIndex        int
-	street           PokerStreet
-	turn             Player
-	stacks           [2]int
-	streetBets       [2]int
-	pot              int
-	raisesThisStreet int
-	acted            [2]bool
-	aiLevel          int
-	aiWait           float64
-	rng              *rand.Rand
-	smallBlind       Player
-	pendingAdvance   bool
-	actionNotice     string
-	actionActor      Player
-	actionPause      float64
-	handMessage      string
-	handPause        float64
-	handOver         bool
-	finished         bool
-	showdown         bool
-	winner           Player
-	tie              bool
-	result           string
-	humanHand        HandValue
-	aiHand           HandValue
+	humanHole      [2]PokerCard
+	aiHole         [2]PokerCard
+	community      []PokerCard
+	deck           []PokerCard
+	deckIndex      int
+	street         PokerStreet
+	turn           Player
+	stacks         [2]int
+	streetBets     [2]int
+	pot            int
+	acted          [2]bool
+	aiLevel        int
+	aiWait         float64
+	rng            *rand.Rand
+	smallBlind     Player
+	pendingAdvance bool
+	actionNotice   string
+	actionActor    Player
+	actionPause    float64
+	handMessage    string
+	handPause      float64
+	handOver       bool
+	finished       bool
+	showdown       bool
+	winner         Player
+	tie            bool
+	result         string
+	humanHand      HandValue
+	aiHand         HandValue
 }
 
 func NewPokerGame(rng *rand.Rand, aiLevel int) *PokerGame {
@@ -288,7 +286,7 @@ func (g *PokerGame) toCall(player Player) int {
 }
 
 func (g *PokerGame) CanRaise(player Player) bool {
-	if g.finished || g.handOver || g.actionPause > 0 || g.handPause > 0 || g.raisesThisStreet >= maxRaisesPerStreet {
+	if g.finished || g.handOver || g.actionPause > 0 || g.handPause > 0 {
 		return false
 	}
 	target := g.streetBets[1-player] + 40
@@ -313,6 +311,9 @@ func (g *PokerGame) act(player Player, action PokerAction) bool {
 	callAmount := g.toCall(player)
 	switch action {
 	case PokerFold:
+		if callAmount == 0 {
+			return false
+		}
 		g.finishByFold(Player(1 - player))
 		g.showAction(player, "フォールド")
 		return true
@@ -339,7 +340,6 @@ func (g *PokerGame) act(player Player, action PokerAction) bool {
 		}
 		g.pay(player, target-g.streetBets[player])
 		g.streetBets[player] = target
-		g.raisesThisStreet++
 		g.acted[player] = true
 		g.acted[1-player] = false
 	default:
@@ -385,7 +385,6 @@ func (g *PokerGame) pay(player Player, amount int) {
 func (g *PokerGame) advanceStreet() {
 	g.streetBets = [2]int{}
 	g.acted = [2]bool{}
-	g.raisesThisStreet = 0
 	switch g.street {
 	case StreetPreflop:
 		g.street = StreetFlop
@@ -510,7 +509,10 @@ func (g *PokerGame) Update(delta float64) {
 }
 
 func (g *PokerGame) chooseAIAction() PokerAction {
-	actions := []PokerAction{PokerFold, PokerCheckCall}
+	actions := []PokerAction{PokerCheckCall}
+	if g.toCall(PlayerAI) > 0 {
+		actions = append(actions, PokerFold)
+	}
 	if g.CanRaise(PlayerAI) {
 		actions = append(actions, PokerRaise)
 	}

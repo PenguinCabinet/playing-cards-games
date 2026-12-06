@@ -294,6 +294,24 @@ func TestPokerMatchEndsWhenAStackReachesZero(t *testing.T) {
 	}
 }
 
+func TestPlayersDoNotFoldWhenTheyCanCheck(t *testing.T) {
+	game := &PokerGame{
+		turn:   PlayerHuman,
+		street: StreetFlop,
+		stacks: [2]int{100, 100},
+		rng:    rand.New(rand.NewSource(5)),
+	}
+	if game.HumanAct(PokerFold) {
+		t.Fatal("fold should be rejected when checking is free")
+	}
+	for seed := int64(0); seed < 100; seed++ {
+		game.rng = rand.New(rand.NewSource(seed))
+		if action := game.chooseAIAction(); action == PokerFold {
+			t.Fatalf("AI folded with no bet to call at seed %d", seed)
+		}
+	}
+}
+
 func TestPokerSmallBlindBustingEndsBeforeBigBlindIsPosted(t *testing.T) {
 	game := newPokerHand(rand.New(rand.NewSource(19)), 50, [2]int{5, 5}, PlayerHuman)
 	if !game.finished || game.winner != PlayerAI || game.stacks[PlayerHuman] != 0 || game.stacks[PlayerAI] != 10 {

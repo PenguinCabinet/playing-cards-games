@@ -32,7 +32,15 @@ go run .
 - 結果画面: `Enter` / `Space` または「もう一度遊ぶ」で再戦
 - 結果画面: `Esc` / `T` または「タイトル画面に戻る」でタイトルへ戻る
 
-神経衰弱は8組のペアを取り合います。テキサスホールデムはブラインド、プリフロップからリバーまでのベッティング、フォールド、ショーダウンに対応し、各ラウンドで最大4回までレイズできます。複数ハンドを続け、どちらかの持ち金が0になった時点で勝敗が決まります。
+神経衰弱は8組のペアを取り合います。テキサスホールデムはブラインド、プリフロップからリバーまでのベッティング、フォールド、ショーダウンに対応しています。ベット／レイズは $40 刻みで、複数ハンドを続け、どちらかの持ち金が0になった時点で勝敗が決まります。
+
+テキサスホールデムの基本進行とヘッズアップ時の手番は一般的なルールに合わせています。持ち金0で即敗北する条件と固定ベット額は、このゲーム独自の設定です。
+
+ルール参照:
+
+- [PokerStars: Texas Hold'em Rules](https://www.pokerstars.com/poker/games/texas-holdem/)
+- [PokerStars: Poker Rules](https://www.pokerstars.com/poker/games/rules/)
+- [WSOP: Official Tournament Rules](https://assets.wsopcdn.com/wsop/pdfs/2025-WSOP-Tournament-Rules.pdf)
 
 ## 使用ライブラリ・素材
 

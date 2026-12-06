@@ -111,7 +111,13 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 	labels := [...]string{"フォールド", game.CallLabel(), raiseLabel}
 	actions := [...]PokerAction{PokerFold, PokerCheckCall, PokerRaise}
 	for i, rect := range pokerActionButtonBounds() {
-		enabled := game.turn == PlayerHuman && (actions[i] != PokerRaise || game.CanRaise(PlayerHuman))
+		enabled := game.turn == PlayerHuman
+		if actions[i] == PokerFold && game.toCall(PlayerHuman) == 0 {
+			enabled = false
+		}
+		if actions[i] == PokerRaise && !game.CanRaise(PlayerHuman) {
+			enabled = false
+		}
 		fill := color.RGBA{37, 86, 70, 255}
 		border := color.RGBA{117, 150, 122, 255}
 		if i == 0 {
@@ -128,7 +134,7 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 		label := labels[i]
 		text.Draw(screen, label, a.smallFont, rect.Min.X+(rect.Dx()-font.MeasureString(a.smallFont, label).Ceil())/2, rect.Min.Y+36, color.RGBA{255, 244, 215, 255})
 	}
-	text.Draw(screen, "チェック / コールで続行。各ラウンド最大4回までレイズできます。", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "チェック / コールで続行。各ラウンド最大4回までレイズできます。").Ceil()), 698, color.RGBA{193, 210, 197, 255})
+	text.Draw(screen, "ベット／レイズ額は $40 刻みです。", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "ベット／レイズ額は $40 刻みです。").Ceil()), 698, color.RGBA{193, 210, 197, 255})
 }
 
 func currentHumanHandName(game *PokerGame) string {
@@ -194,9 +200,11 @@ func (a *App) drawPokerResult(screen *ebiten.Image, game *PokerGame) {
 }
 
 type TexasState struct {
-	app     *App
-	game    *PokerGame
-	elapsed float64
+	app              *App
+	game             *PokerGame
+	elapsed          float64
+	effects          MatchEffect
+	observedHandOver bool
 }
 
 func (s *TexasState) Init(int) {}
@@ -214,6 +222,15 @@ func (s *TexasState) Update(int) pgfsm.Result {
 	delta := 1 / float64(ebiten.TPS())
 	s.elapsed += delta
 	s.game.Update(delta)
+	s.effects.Update(delta)
+	if !s.game.handOver {
+		s.observedHandOver = false
+	} else if !s.observedHandOver {
+		s.observedHandOver = true
+		if s.game.winner == PlayerHuman && !s.game.tie {
+			s.effects.Burst(image.Pt(480, 338), image.Pt(480, 483))
+		}
+	}
 	if s.game.finished && s.game.actionPause <= 0 && s.game.handPause <= 0 {
 		if inpututil.IsKeyJustPressed(ebiten.KeyEnter) || inpututil.IsKeyJustPressed(ebiten.KeySpace) {
 			return pgfsm.Result{
@@ -246,6 +263,12 @@ func (s *TexasState) Update(int) pgfsm.Result {
 		for i, rect := range pokerActionButtonBounds() {
 			if point.In(rect) {
 				s.game.HumanAct(PokerAction(i))
+				if s.game.handOver && !s.observedHandOver {
+					s.observedHandOver = true
+					if s.game.winner == PlayerHuman && !s.game.tie {
+						s.effects.Burst(image.Pt(480, 338), image.Pt(480, 483))
+					}
+				}
 				break
 			}
 		}
@@ -255,4 +278,5 @@ func (s *TexasState) Update(int) pgfsm.Result {
 
 func (s *TexasState) Draw(screen *ebiten.Image, _ int) {
 	s.app.drawTexasHoldem(screen, s.game, s.elapsed)
+	s.app.drawMatchEffect(screen, &s.effects)
 }
