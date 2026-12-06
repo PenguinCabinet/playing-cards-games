@@ -60,8 +60,7 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 	}
 	text.Draw(screen, turnText, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, turnText).Ceil()), 105, turnColor)
 
-	text.Draw(screen, fmt.Sprintf("AI 所持金 %s", formatMoney(a.pokerWallets[PlayerAI])), a.smallFont, 245, 132, color.RGBA{174, 211, 225, 255})
-	text.Draw(screen, fmt.Sprintf("AI チップ %d", game.stacks[PlayerAI]), a.smallFont, 245, 155, color.RGBA{174, 211, 225, 255})
+	text.Draw(screen, fmt.Sprintf("AI 残高 %dチップ", game.stacks[PlayerAI]), a.smallFont, 245, 143, color.RGBA{174, 211, 225, 255})
 	for i, card := range game.aiHole {
 		rect := image.Rect(409+i*82, 150, 481+i*82, 250)
 		a.drawPokerCard(screen, card, rect, !game.showdown)
@@ -81,8 +80,7 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 		text.Draw(screen, "コミュニティカード", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "コミュニティカード").Ceil()), 337, color.RGBA{150, 180, 164, 255})
 	}
 
-	text.Draw(screen, fmt.Sprintf("あなた 所持金 %s", formatMoney(a.pokerWallets[PlayerHuman])), a.smallFont, 245, 420, color.RGBA{255, 230, 171, 255})
-	text.Draw(screen, fmt.Sprintf("あなた チップ %d", game.stacks[PlayerHuman]), a.smallFont, 245, 443, color.RGBA{255, 230, 171, 255})
+	text.Draw(screen, fmt.Sprintf("あなた 残高 %dチップ", game.stacks[PlayerHuman]), a.smallFont, 245, 431, color.RGBA{255, 230, 171, 255})
 	for i, card := range game.humanHole {
 		rect := image.Rect(409+i*82, 433, 481+i*82, 533)
 		a.drawPokerCard(screen, card, rect, false)
@@ -185,28 +183,20 @@ func (a *App) drawPokerResult(screen *ebiten.Image, game *PokerGame) {
 		label = fmt.Sprintf("あなた: %s    AI: %s", pokerHandNames[game.humanHand.Category], pokerHandNames[game.aiHand.Category])
 		text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 390, color.RGBA{232, 205, 151, 255})
 	}
-	label = fmt.Sprintf("優勝賞金 %s", formatMoney(pokerPrizePoolCents))
+	label = fmt.Sprintf("大会賞金プール %dチップ", game.prizePool)
 	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 423, color.RGBA{232, 205, 151, 255})
-	label = fmt.Sprintf("所持金  あなた %s    AI %s", formatMoney(a.pokerWallets[PlayerHuman]), formatMoney(a.pokerWallets[PlayerAI]))
+	label = fmt.Sprintf("最終残高  あなた %dチップ    AI %dチップ", game.stacks[PlayerHuman], game.stacks[PlayerAI])
 	text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 458, color.RGBA{193, 210, 197, 255})
 
-	replayLabel := "もう一度遊ぶ"
-	if !a.canEnterPokerTournament() {
-		replayLabel = "所持金不足"
-	}
-	labels := [...]string{replayLabel, "タイトルへ戻る"}
+	labels := [...]string{"もう一度遊ぶ", "タイトルへ戻る"}
 	for i, rect := range pokerResultButtonBounds() {
 		border := color.RGBA{221, 179, 99, 255}
-		fill := color.RGBA{37, 86, 70, 255}
 		if i == 1 {
 			border = color.RGBA{151, 211, 228, 255}
-		} else if !a.canEnterPokerTournament() {
-			border = color.RGBA{77, 92, 82, 255}
-			fill = color.RGBA{48, 61, 54, 255}
 		}
 		a.fillRect(screen, image.Rect(rect.Min.X, rect.Min.Y+4, rect.Max.X, rect.Max.Y+4), color.RGBA{4, 22, 20, 170})
 		a.fillRect(screen, rect, border)
-		a.fillRect(screen, image.Rect(rect.Min.X+2, rect.Min.Y+2, rect.Max.X-2, rect.Max.Y-2), fill)
+		a.fillRect(screen, image.Rect(rect.Min.X+2, rect.Min.Y+2, rect.Max.X-2, rect.Max.Y-2), color.RGBA{37, 86, 70, 255})
 		text.Draw(screen, labels[i], a.smallFont, rect.Min.X+(rect.Dx()-font.MeasureString(a.smallFont, labels[i]).Ceil())/2, rect.Min.Y+37, color.RGBA{255, 244, 215, 255})
 	}
 }
@@ -217,7 +207,6 @@ type TexasState struct {
 	elapsed          float64
 	effects          MatchEffect
 	observedHandOver bool
-	settled          bool
 }
 
 func (s *TexasState) Init(int) {}
@@ -240,10 +229,6 @@ func (s *TexasState) Update(int) pgfsm.Result {
 	delta := 1 / float64(ebiten.TPS())
 	s.elapsed += delta
 	s.game.Update(delta)
-	if s.game.finished && !s.settled {
-		s.app.settlePokerTournament(s.game)
-		s.settled = true
-	}
 	s.effects.Update(delta)
 	if !s.game.handOver {
 		s.observedHandOver = false

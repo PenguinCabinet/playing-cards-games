@@ -35,21 +35,17 @@ const (
 var cardAssets embed.FS
 
 type App struct {
-	faces        [pairsPerGame]*ebiten.Image
-	pokerFaces   [4][13]*ebiten.Image
-	back         *ebiten.Image
-	pixel        *ebiten.Image
-	titleFont    font.Face
-	bodyFont     font.Face
-	smallFont    font.Face
-	pokerWallets [2]int
+	faces      [pairsPerGame]*ebiten.Image
+	pokerFaces [4][13]*ebiten.Image
+	back       *ebiten.Image
+	pixel      *ebiten.Image
+	titleFont  font.Face
+	bodyFont   font.Face
+	smallFont  font.Face
 }
 
 func NewApp() (*App, error) {
-	app := &App{
-		pixel:        ebiten.NewImage(1, 1),
-		pokerWallets: [2]int{pokerStartingWalletCents, pokerStartingWalletCents},
-	}
+	app := &App{pixel: ebiten.NewImage(1, 1)}
 	app.pixel.Fill(color.White)
 
 	for suit := range pokerSuitNames {
@@ -104,29 +100,8 @@ func NewApp() (*App, error) {
 	return app, nil
 }
 
-func (a *App) canEnterPokerTournament() bool {
-	return a.pokerWallets[PlayerHuman] >= pokerBuyInCents && a.pokerWallets[PlayerAI] >= pokerBuyInCents
-}
-
 func (a *App) enterPokerTournament(aiLevel int) *PokerGame {
-	if !a.canEnterPokerTournament() {
-		return nil
-	}
-	a.pokerWallets[PlayerHuman] -= pokerBuyInCents
-	a.pokerWallets[PlayerAI] -= pokerBuyInCents
 	return NewPokerGame(rand.New(rand.NewSource(time.Now().UnixNano())), aiLevel)
-}
-
-func (a *App) settlePokerTournament(game *PokerGame) {
-	if !game.finished {
-		return
-	}
-	if game.tie {
-		a.pokerWallets[PlayerHuman] += pokerPrizePoolCents / 2
-		a.pokerWallets[PlayerAI] += pokerPrizePoolCents - pokerPrizePoolCents/2
-		return
-	}
-	a.pokerWallets[game.winner] += pokerPrizePoolCents
 }
 
 func cardBounds(index int) image.Rectangle {
@@ -258,7 +233,7 @@ func (a *App) drawDifficulty(screen *ebiten.Image, level int, kind GameKind) {
 	label := "AI レベル選択"
 	text.Draw(screen, label, a.titleFont, centeredTextX(font.MeasureString(a.titleFont, label).Ceil()), 174, color.RGBA{255, 245, 220, 255})
 	if kind == GameTexasHoldem {
-		label = fmt.Sprintf("テキサスホールデム  参加費 %s（賞金分 %s + 手数料 %s）", formatMoney(pokerBuyInCents), formatMoney(pokerPrizeBuyInCents), formatMoney(pokerEntryFeeCents))
+		label = fmt.Sprintf("テキサスホールデム  参加料 %dチップ（賞金 %d + 手数料 %d）", pokerBuyInChips, pokerPrizeContributionChips, pokerEntryFeeChips)
 	} else {
 		label = "神経衰弱のAIレベル"
 	}
@@ -295,7 +270,7 @@ func (a *App) drawDifficulty(screen *ebiten.Image, level int, kind GameKind) {
 		default:
 			explanation = fmt.Sprintf("AIは%d%%の確率で手札の強さを考慮します", level)
 		}
-		detail = fmt.Sprintf("所持金 あなた %s / AI %s   開始 1,500チップ   ブラインド 10/20", formatMoney(a.pokerWallets[PlayerHuman]), formatMoney(a.pokerWallets[PlayerAI]))
+		detail = "参加前残高 1,555チップ → 参加料55チップ控除 → 対戦残高1,500チップ"
 	} else {
 		switch level {
 		case 0:
@@ -311,19 +286,12 @@ func (a *App) drawDifficulty(screen *ebiten.Image, level int, kind GameKind) {
 	text.Draw(screen, detail, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, detail).Ceil()), 533, color.RGBA{193, 210, 197, 255})
 	text.Draw(screen, "スライダーをドラッグ / ← → で調整", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "スライダーをドラッグ / ← → で調整").Ceil()), 562, color.RGBA{150, 180, 164, 255})
 
-	canStart := kind != GameTexasHoldem || a.canEnterPokerTournament()
 	button := image.Rect(screenWidth/2-138, 584, screenWidth/2+138, 644)
 	a.fillRect(screen, image.Rect(button.Min.X, button.Min.Y+4, button.Max.X, button.Max.Y+4), color.RGBA{4, 22, 20, 170})
 	buttonColor := color.RGBA{37, 86, 70, 255}
 	borderColor := color.RGBA{221, 179, 99, 255}
 	label = "このレベルで開始"
 	textColor := color.RGBA{255, 244, 215, 255}
-	if !canStart {
-		buttonColor = color.RGBA{48, 61, 54, 255}
-		borderColor = color.RGBA{77, 92, 82, 255}
-		label = "所持金不足"
-		textColor = color.RGBA{165, 170, 160, 255}
-	}
 	a.fillRect(screen, button, borderColor)
 	a.fillRect(screen, image.Rect(button.Min.X+2, button.Min.Y+2, button.Max.X-2, button.Max.Y-2), buttonColor)
 	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 623, textColor)

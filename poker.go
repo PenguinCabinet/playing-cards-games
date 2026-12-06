@@ -7,14 +7,14 @@ import (
 )
 
 const (
-	pokerStartingStack       = 1500
-	pokerStartingWalletCents = 10000
-	pokerPrizeBuyInCents     = 500
-	pokerEntryFeeCents       = 50
-	pokerBuyInCents          = pokerPrizeBuyInCents + pokerEntryFeeCents
-	pokerPrizePoolCents      = pokerPrizeBuyInCents * 2
-	pokerActionPause         = 1.1
-	pokerHandPause           = 1.4
+	pokerStartingStack          = 1500
+	pokerEntryFeeChips          = 5
+	pokerPrizeContributionChips = 50
+	pokerBuyInChips             = pokerEntryFeeChips + pokerPrizeContributionChips
+	pokerStartingBankrollChips  = pokerStartingStack + pokerBuyInChips
+	pokerPrizePoolChips         = pokerPrizeContributionChips * 2
+	pokerActionPause            = 1.1
+	pokerHandPause              = 1.4
 )
 
 var pokerBlindSchedule = [...][2]int{
@@ -29,10 +29,6 @@ var pokerBlindSchedule = [...][2]int{
 }
 
 const handsPerBlindLevel = 5
-
-func formatMoney(cents int) string {
-	return fmt.Sprintf("$%d.%02d", cents/100, cents%100)
-}
 
 func blindsForHand(handNumber int) (int, int) {
 	level := (handNumber - 1) / handsPerBlindLevel
@@ -246,6 +242,7 @@ type PokerGame struct {
 	handNumber     int
 	smallBlindSize int
 	bigBlindSize   int
+	prizePool      int
 	pendingAdvance bool
 	actionNotice   string
 	actionActor    Player
@@ -263,10 +260,11 @@ type PokerGame struct {
 }
 
 func NewPokerGame(rng *rand.Rand, aiLevel int) *PokerGame {
-	return newPokerHand(rng, aiLevel, [2]int{pokerStartingStack, pokerStartingStack}, PlayerHuman, 1)
+	startingStack := pokerStartingBankrollChips - pokerBuyInChips
+	return newPokerHand(rng, aiLevel, [2]int{startingStack, startingStack}, PlayerHuman, 1, pokerPrizePoolChips)
 }
 
-func newPokerHand(rng *rand.Rand, aiLevel int, stacks [2]int, smallBlind Player, handNumber int) *PokerGame {
+func newPokerHand(rng *rand.Rand, aiLevel int, stacks [2]int, smallBlind Player, handNumber, prizePool int) *PokerGame {
 	if aiLevel < 0 {
 		aiLevel = 0
 	} else if aiLevel > 100 {
@@ -295,6 +293,7 @@ func newPokerHand(rng *rand.Rand, aiLevel int, stacks [2]int, smallBlind Player,
 		handNumber:     handNumber,
 		smallBlindSize: smallBlindSize,
 		bigBlindSize:   bigBlindSize,
+		prizePool:      prizePool,
 	}
 	game.humanHole = [2]PokerCard{deck[0], deck[2]}
 	game.aiHole = [2]PokerCard{deck[1], deck[3]}
@@ -311,7 +310,7 @@ func newPokerHand(rng *rand.Rand, aiLevel int, stacks [2]int, smallBlind Player,
 }
 
 func (g *PokerGame) beginNextHand() {
-	next := newPokerHand(g.rng, g.aiLevel, g.stacks, Player(1-g.smallBlind), g.handNumber+1)
+	next := newPokerHand(g.rng, g.aiLevel, g.stacks, Player(1-g.smallBlind), g.handNumber+1, g.prizePool)
 	*g = *next
 }
 
@@ -471,15 +470,20 @@ func (g *PokerGame) finishByFold(winner Player) {
 }
 
 func (g *PokerGame) finishByBroke(winner Player) {
-	g.finished = true
 	g.handOver = true
-	g.winner = winner
 	g.stacks[winner] += g.pot
 	if winner == PlayerHuman {
-		g.result = "AIの持ち金が0になりました"
+		g.finishMatch(winner, "AIの所持金が0になりました")
 	} else {
-		g.result = "あなたの持ち金が0になりました"
+		g.finishMatch(winner, "あなたの所持金が0になりました")
 	}
+}
+
+func (g *PokerGame) finishMatch(winner Player, result string) {
+	g.finished = true
+	g.winner = winner
+	g.stacks[winner] += g.prizePool
+	g.result = result
 }
 
 func (g *PokerGame) showdownResult() {
@@ -508,13 +512,9 @@ func (g *PokerGame) showdownResult() {
 	g.handMessage = g.result
 	g.handPause = pokerHandPause
 	if g.stacks[PlayerHuman] == 0 {
-		g.finished = true
-		g.winner = PlayerAI
-		g.result = "あなたの持ち金が0になりました"
+		g.finishMatch(PlayerAI, "あなたの所持金が0になりました")
 	} else if g.stacks[PlayerAI] == 0 {
-		g.finished = true
-		g.winner = PlayerHuman
-		g.result = "AIの持ち金が0になりました"
+		g.finishMatch(PlayerHuman, "AIの所持金が0になりました")
 	}
 }
 

@@ -231,40 +231,6 @@ func TestHeadsUpBlindLevelsIncreaseEveryFiveHands(t *testing.T) {
 	}
 }
 
-func TestPokerTournamentBuyInAndWinnerPrize(t *testing.T) {
-	app := &App{pokerWallets: [2]int{pokerStartingWalletCents, pokerStartingWalletCents}}
-	game := app.enterPokerTournament(50)
-	if game == nil {
-		t.Fatal("players with enough funds should be able to enter")
-	}
-	if app.pokerWallets != [2]int{pokerStartingWalletCents - pokerBuyInCents, pokerStartingWalletCents - pokerBuyInCents} {
-		t.Fatalf("buy-in not deducted from both players: %v", app.pokerWallets)
-	}
-	if game.stacks != [2]int{pokerStartingStack - 10, pokerStartingStack - 20} {
-		t.Fatalf("tournament stacks after blinds = %v", game.stacks)
-	}
-
-	game.finished = true
-	game.winner = PlayerHuman
-	app.settlePokerTournament(game)
-	if app.pokerWallets != [2]int{
-		pokerStartingWalletCents - pokerBuyInCents + pokerPrizePoolCents,
-		pokerStartingWalletCents - pokerBuyInCents,
-	} {
-		t.Fatalf("winner payout not applied: %v", app.pokerWallets)
-	}
-}
-
-func TestPokerTournamentEntryRequiresBuyIn(t *testing.T) {
-	app := &App{pokerWallets: [2]int{pokerBuyInCents - 1, pokerStartingWalletCents}}
-	if game := app.enterPokerTournament(50); game != nil {
-		t.Fatal("player below buy-in should not be able to enter")
-	}
-	if app.pokerWallets[PlayerHuman] != pokerBuyInCents-1 {
-		t.Fatalf("failed entry should not charge wallet: %v", app.pokerWallets)
-	}
-}
-
 func TestHeadsUpTournamentStartingStackAndBlindSchedule(t *testing.T) {
 	game := NewPokerGame(rand.New(rand.NewSource(31)), 50)
 	if game.stacks != [2]int{pokerStartingStack - 10, pokerStartingStack - 20} {
@@ -278,38 +244,16 @@ func TestHeadsUpTournamentStartingStackAndBlindSchedule(t *testing.T) {
 	}
 }
 
-func TestTournamentBuyInAndWinnerPrize(t *testing.T) {
-	app := &App{pokerWallets: [2]int{pokerStartingWalletCents, pokerStartingWalletCents}}
-	game := app.enterPokerTournament(50)
-	if game == nil {
-		t.Fatal("players with sufficient wallets should be able to enter")
+func TestEntryFeeAndStartingStackShareChipBalance(t *testing.T) {
+	if pokerStartingBankrollChips-pokerBuyInChips != pokerStartingStack {
+		t.Fatalf("starting balance %d - entry fee %d should leave stack %d", pokerStartingBankrollChips, pokerBuyInChips, pokerStartingStack)
 	}
-	wantWallets := [2]int{pokerStartingWalletCents - pokerBuyInCents, pokerStartingWalletCents - pokerBuyInCents}
-	if app.pokerWallets != wantWallets {
-		t.Fatalf("wallets after entry = %v, want %v", app.pokerWallets, wantWallets)
+	if pokerPrizePoolChips != 2*pokerPrizeContributionChips {
+		t.Fatalf("two entry contributions should create a %d-chip prize pool", 2*pokerPrizeContributionChips)
 	}
-
-	game.finished = true
-	game.winner = PlayerHuman
-	app.settlePokerTournament(game)
-	wantWallets[PlayerHuman] += pokerPrizePoolCents
-	if app.pokerWallets != wantWallets {
-		t.Fatalf("wallets after prize payout = %v, want %v", app.pokerWallets, wantWallets)
-	}
-}
-
-func TestTournamentRequiresBuyInFromBothPlayers(t *testing.T) {
-	for _, wallets := range [][2]int{
-		{pokerBuyInCents - 1, pokerStartingWalletCents},
-		{pokerStartingWalletCents, pokerBuyInCents - 1},
-	} {
-		app := &App{pokerWallets: wallets}
-		if game := app.enterPokerTournament(50); game != nil {
-			t.Fatalf("tournament should not start below the buy-in: wallets=%v", wallets)
-		}
-		if app.pokerWallets != wallets {
-			t.Fatalf("failed registration charged a wallet: got %v, want %v", app.pokerWallets, wallets)
-		}
+	game := NewPokerGame(rand.New(rand.NewSource(33)), 50)
+	if game.prizePool != pokerPrizePoolChips || game.stacks != [2]int{pokerStartingStack - 10, pokerStartingStack - 20} {
+		t.Fatalf("single-balance tournament setup: stack=%v prizePool=%d", game.stacks, game.prizePool)
 	}
 }
 
@@ -407,8 +351,8 @@ func TestPlayersDoNotFoldWhenTheyCanCheck(t *testing.T) {
 }
 
 func TestPokerSmallBlindBustingEndsBeforeBigBlindIsPosted(t *testing.T) {
-	game := newPokerHand(rand.New(rand.NewSource(19)), 50, [2]int{5, 5}, PlayerHuman, 1)
-	if !game.finished || game.winner != PlayerAI || game.stacks[PlayerHuman] != 0 || game.stacks[PlayerAI] != 10 {
+	game := newPokerHand(rand.New(rand.NewSource(19)), 50, [2]int{5, 5}, PlayerHuman, 1, pokerPrizePoolChips)
+	if !game.finished || game.winner != PlayerAI || game.stacks[PlayerHuman] != 0 || game.stacks[PlayerAI] != 110 {
 		t.Fatalf("small blind bust result: finished=%v winner=%v stacks=%v", game.finished, game.winner, game.stacks)
 	}
 }
