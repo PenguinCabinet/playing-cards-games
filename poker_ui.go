@@ -20,6 +20,44 @@ func pokerActionButtonBounds() [3]image.Rectangle {
 	}
 }
 
+func pokerBetSliderBounds() image.Rectangle {
+	return image.Rect(330, 75, 585, 105)
+}
+
+func pokerBetSliderTrackBounds() image.Rectangle {
+	return image.Rect(345, 87, 565, 93)
+}
+
+func pokerBetMultiplierBounds() [3]image.Rectangle {
+	return [3]image.Rectangle{
+		image.Rect(610, 77, 658, 103),
+		image.Rect(666, 77, 714, 103),
+		image.Rect(722, 77, 770, 103),
+	}
+}
+
+func pokerBetSliderX(value, minimum, maximum int) int {
+	track := pokerBetSliderTrackBounds()
+	if maximum <= minimum {
+		return track.Min.X
+	}
+	value = max(minimum, min(maximum, value))
+	return track.Min.X + ((value-minimum)*(track.Dx()-1)+(maximum-minimum)/2)/(maximum-minimum)
+}
+
+func pokerBetValueAtX(x, minimum, maximum int) int {
+	track := pokerBetSliderTrackBounds()
+	if x < track.Min.X {
+		x = track.Min.X
+	} else if x >= track.Max.X {
+		x = track.Max.X - 1
+	}
+	if maximum <= minimum {
+		return minimum
+	}
+	return minimum + ((x-track.Min.X)*(maximum-minimum)+(track.Dx()-1)/2)/(track.Dx()-1)
+}
+
 func pokerResultButtonBounds() [2]image.Rectangle {
 	return [2]image.Rectangle{
 		image.Rect(220, 575, 470, 635),
@@ -31,7 +69,7 @@ func pokerActionButtons(game *PokerGame) [3]PokerAction {
 	return [3]PokerAction{
 		PokerFold,
 		game.CallAction(PlayerHuman),
-		game.RaiseAction(PlayerHuman),
+		PokerRaise,
 	}
 }
 
@@ -66,7 +104,46 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 	if game.turn == PlayerAI && !game.finished {
 		turnText, turnColor = "AI のターン", color.RGBA{151, 211, 228, 255}
 	}
-	text.Draw(screen, turnText, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, turnText).Ceil()), 105, turnColor)
+	text.Draw(screen, turnText, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, turnText).Ceil()), 130, turnColor)
+
+	betMin, betMax, canSizeBet := game.BetRange(PlayerHuman)
+	if canSizeBet {
+		target := game.betTarget(PlayerHuman)
+		label := fmt.Sprintf("賭け先 %d [%d-%d]", target, betMin, betMax)
+		text.Draw(screen, label, a.smallFont, 176, 97, color.RGBA{232, 205, 151, 255})
+		track := pokerBetSliderTrackBounds()
+		trackRect := image.Rect(track.Min.X, track.Min.Y-2, track.Max.X, track.Max.Y+2)
+		knobX := pokerBetSliderX(target, betMin, betMax)
+		fill := color.RGBA{221, 179, 99, 255}
+		if game.turn != PlayerHuman || game.actionPause > 0 || game.handPause > 0 {
+			fill = color.RGBA{112, 121, 106, 255}
+		}
+		a.fillRect(screen, trackRect, color.RGBA{51, 78, 68, 255})
+		a.fillRect(screen, image.Rect(track.Min.X, trackRect.Min.Y, knobX, trackRect.Max.Y), fill)
+		a.fillRect(screen, image.Rect(knobX-5, track.Min.Y-5, knobX+6, track.Max.Y+6), color.RGBA{247, 224, 177, 255})
+		for i, multiplier := range []int{2, 3, 4} {
+			button := pokerBetMultiplierBounds()[i]
+			buttonFill := color.RGBA{37, 70, 60, 255}
+			border := color.RGBA{117, 150, 122, 255}
+			if game.betMultiplier == multiplier {
+				buttonFill = color.RGBA{100, 78, 36, 255}
+				border = color.RGBA{221, 179, 99, 255}
+			}
+			if game.turn != PlayerHuman || game.actionPause > 0 || game.handPause > 0 {
+				buttonFill = color.RGBA{48, 61, 54, 255}
+				border = color.RGBA{77, 92, 82, 255}
+			}
+			a.fillRect(screen, button, border)
+			a.fillRect(screen, image.Rect(button.Min.X+1, button.Min.Y+1, button.Max.X-1, button.Max.Y-1), buttonFill)
+			multiplierLabel := fmt.Sprintf("%dx", multiplier)
+			text.Draw(screen, multiplierLabel, a.smallFont, button.Min.X+(button.Dx()-font.MeasureString(a.smallFont, multiplierLabel).Ceil())/2, button.Min.Y+19, color.RGBA{255, 244, 215, 255})
+		}
+	} else if game.toCall(PlayerHuman) > game.stacks[PlayerHuman] && game.stacks[PlayerHuman] > 0 {
+		label := fmt.Sprintf("コール不足: オールイン %d", game.stacks[PlayerHuman])
+		text.Draw(screen, label, a.smallFont, 330, 97, color.RGBA{255, 190, 130, 255})
+	} else {
+		text.Draw(screen, "ベット調整なし", a.smallFont, 390, 97, color.RGBA{112, 121, 106, 255})
+	}
 
 	text.Draw(screen, fmt.Sprintf("AI 残高 %dチップ", game.stacks[PlayerAI]), a.smallFont, 245, 143, color.RGBA{174, 211, 225, 255})
 	for i, card := range game.aiHole {
@@ -111,13 +188,10 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 	if game.handOver {
 		return
 	}
-	raiseAction := game.RaiseAction(PlayerHuman)
-	raiseLabel := fmt.Sprintf("レイズ %d", game.raiseIncrement())
+	target := game.betTarget(PlayerHuman)
+	raiseLabel := fmt.Sprintf("レイズ先 %d", target)
 	if game.toCall(PlayerHuman) == 0 {
-		raiseLabel = fmt.Sprintf("ベット %d", game.raiseIncrement())
-	}
-	if raiseAction == PokerAllIn {
-		raiseLabel = fmt.Sprintf("オールイン %d", game.stacks[PlayerHuman])
+		raiseLabel = fmt.Sprintf("ベット %d", target)
 	}
 	labels := [...]string{"フォールド", game.CallLabel(), raiseLabel}
 	actions := pokerActionButtons(game)
@@ -220,6 +294,7 @@ type TexasState struct {
 	elapsed          float64
 	effects          MatchEffect
 	observedHandOver bool
+	betDragging      bool
 }
 
 func (s *TexasState) Init(int) {}
@@ -270,6 +345,31 @@ func (s *TexasState) Update(int) pgfsm.Result {
 	}
 	if s.game.finished || s.game.handOver || s.game.actionPause > 0 || s.game.handPause > 0 {
 		return pgfsm.Result{}
+	}
+	if s.betDragging {
+		if ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) && s.game.turn == PlayerHuman && s.game.CanRaise(PlayerHuman) {
+			x, _ := ebiten.CursorPosition()
+			minimum, maximum, _ := s.game.BetRange(PlayerHuman)
+			s.game.setHumanBetTo(pokerBetValueAtX(x, minimum, maximum))
+			return pgfsm.Result{}
+		}
+		s.betDragging = false
+	}
+	if s.game.turn == PlayerHuman && s.game.CanRaise(PlayerHuman) && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+		x, y := ebiten.CursorPosition()
+		point := image.Pt(x, y)
+		for i, button := range pokerBetMultiplierBounds() {
+			if point.In(button) {
+				s.game.setHumanBetMultiplier(i + 2)
+				return pgfsm.Result{}
+			}
+		}
+		if point.In(pokerBetSliderBounds()) {
+			minimum, maximum, _ := s.game.BetRange(PlayerHuman)
+			s.game.setHumanBetTo(pokerBetValueAtX(x, minimum, maximum))
+			s.betDragging = true
+			return pgfsm.Result{}
+		}
 	}
 	if s.game.turn == PlayerHuman && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		x, y := ebiten.CursorPosition()

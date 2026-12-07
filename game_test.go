@@ -126,6 +126,26 @@ func TestTitleGameButtonsAreSeparateAndClickable(t *testing.T) {
 	}
 }
 
+func TestPokerBetSliderBoundsAreOnScreenAndSeparateFromActions(t *testing.T) {
+	slider := pokerBetSliderBounds()
+	track := pokerBetSliderTrackBounds()
+	if !track.In(slider) || !image.Pt(track.Max.X-1, track.Max.Y-1).In(slider) {
+		t.Fatalf("bet slider hit area %v does not cover track %v", slider, track)
+	}
+	buttons := pokerBetMultiplierBounds()
+	for i, button := range buttons {
+		if button.Min.X < 0 || button.Max.X > screenWidth || button.Min.Y < 0 || button.Max.Y > screenHeight {
+			t.Errorf("multiplier button %d outside screen: %v", i, button)
+		}
+		if button.Overlaps(slider) {
+			t.Errorf("multiplier button %d overlaps slider hit area", i)
+		}
+		if button.Overlaps(pokerActionButtonBounds()[0]) || button.Overlaps(pokerActionButtonBounds()[1]) || button.Overlaps(pokerActionButtonBounds()[2]) {
+			t.Errorf("multiplier button %d overlaps action buttons", i)
+		}
+	}
+}
+
 func TestAIDifficultySliderMapsAndClampsValues(t *testing.T) {
 	for _, level := range []int{0, 1, 25, 50, 75, 99, 100} {
 		if got := aiDifficultyAtX(aiDifficultyKnobX(level)); got != level {
@@ -268,8 +288,53 @@ func TestPreflopRaiseReturnsActionToButtonAndCallAdvances(t *testing.T) {
 	}
 }
 
+func TestBetSliderHonorsRulesAndMultipliers(t *testing.T) {
+	game := allInRoyalFixture(500, 500)
+	game.bigBlindSize = 20
+	game.lastFullRaise = 20
+	minimum, maximum, ok := game.BetRange(PlayerHuman)
+	if !ok || minimum != 20 || maximum != 500 {
+		t.Fatalf("opening bet range = %d..%d ok=%v, want 20..500", minimum, maximum, ok)
+	}
+	for multiplier, want := range map[int]int{2: 40, 3: 60, 4: 80} {
+		if !game.setHumanBetMultiplier(multiplier) || game.betTarget(PlayerHuman) != want {
+			t.Errorf("%dx preset target = %d, want %d", multiplier, game.betTarget(PlayerHuman), want)
+		}
+	}
+	if !game.setHumanBetTo(-10) || game.betTarget(PlayerHuman) != minimum {
+		t.Fatalf("slider should clamp to min bet %d, got %d", minimum, game.betTarget(PlayerHuman))
+	}
+	if !game.setHumanBetTo(maximum+100) || game.betTarget(PlayerHuman) != maximum {
+		t.Fatalf("slider should clamp to stack maximum %d, got %d", maximum, game.betTarget(PlayerHuman))
+	}
+	for _, target := range []int{minimum, 37, 251, maximum} {
+		x := pokerBetSliderX(target, minimum, maximum)
+		if got := pokerBetValueAtX(x, minimum, maximum); absInt(got-target) > 1 {
+			t.Errorf("slider round trip %d -> %d -> %d", target, x, got)
+		}
+	}
+	game.streetBets[PlayerAI] = 100
+	game.lastFullRaise = 40
+	minimum, maximum, ok = game.BetRange(PlayerHuman)
+	if !ok || minimum != 140 || maximum != 500 {
+		t.Fatalf("raise range = %d..%d ok=%v, want 140..500", minimum, maximum, ok)
+	}
+	game.stacks[PlayerHuman] = 80
+	if _, _, ok := game.BetRange(PlayerHuman); ok || game.CallAction(PlayerHuman) != PokerAllIn {
+		t.Fatal("when the outstanding call exceeds the stack, only the all-in call should remain")
+	}
+}
+
+func absInt(value int) int {
+	if value < 0 {
+		return -value
+	}
+	return value
+}
+
 func TestHeadsUpTurnOrderForChecksBetsRaisesAndCalls(t *testing.T) {
 	game := newHumanButtonPokerGame(71, 100)
+	game.stacks = [2]int{5000, 5000}
 	if game.turn != PlayerHuman {
 		t.Fatalf("small blind/button should act first preflop, got %v", game.turn)
 	}
@@ -430,13 +495,13 @@ func TestPokerStartsAnotherHandWithRemainingStacks(t *testing.T) {
 }
 
 func TestShortStackCanCallAllInAndWinTwiceItsMatchedWager(t *testing.T) {
-	game := allInRoyalFixture(30, 100)
+	game := allInRoyalFixture(20, 100)
 	game.stacks[PlayerAI] -= 30
 	game.streetBets[PlayerAI] = 30
 	game.contributions[PlayerAI] = 30
 	game.pot = 30
 	if game.CallAction(PlayerHuman) != PokerAllIn || pokerActionButtons(game)[1] != PokerAllIn {
-		t.Fatal("the call button should be mapped to all-in when the stack only covers the call")
+		t.Fatal("the call button should be mapped to all-in when the opponent wager exceeds the stack")
 	}
 	if !game.HumanAct(PokerAllIn) {
 		t.Fatal("short stack should be able to move all-in instead of folding")
@@ -448,26 +513,40 @@ func TestShortStackCanCallAllInAndWinTwiceItsMatchedWager(t *testing.T) {
 	if !game.handOver || !game.showdown || game.finished {
 		t.Fatalf("called all-in should run out the board without ending a non-bust match: handOver=%v showdown=%v finished=%v", game.handOver, game.showdown, game.finished)
 	}
-	if game.stacks[PlayerHuman] != 60 || game.stacks[PlayerAI] != 70 || game.pot != 0 {
-		t.Fatalf("winning 30-chip all-in should return 60 chips: stacks=%v pot=%d", game.stacks, game.pot)
+	if game.stacks[PlayerHuman] != 40 || game.stacks[PlayerAI] != 80 || game.pot != 0 {
+		t.Fatalf("winning 20-chip all-in should return 40 chips: stacks=%v pot=%d", game.stacks, game.pot)
 	}
 }
 
-func TestUncalledAllInExcessIsReturned(t *testing.T) {
-	game := allInRoyalFixture(30, 20)
+func TestAllInIsOnlyOfferedToCoverAnOpponentWager(t *testing.T) {
+	game := allInRoyalFixture(30, 100)
+	game.stacks[PlayerAI] -= 50
+	game.streetBets[PlayerAI] = 50
+	game.contributions[PlayerAI] = 50
+	game.pot = 50
+	if game.CallAction(PlayerHuman) != PokerAllIn || pokerActionButtons(game)[1] != PokerAllIn {
+		t.Fatal("short call should be offered as all-in")
+	}
 	if !game.HumanAct(PokerAllIn) {
-		t.Fatal("human all-in should be accepted")
+		t.Fatal("short all-in call should be accepted")
 	}
 	game.Update(pokerActionPause)
-	if !game.act(PlayerAI, PokerAllIn) {
-		t.Fatal("shorter opponent should be able to call all-in")
+	if !game.handOver || !game.showdown || game.finished {
+		t.Fatalf("short call should run out the board without ending the match: handOver=%v showdown=%v finished=%v", game.handOver, game.showdown, game.finished)
 	}
-	game.Update(pokerActionPause)
-	if !game.finished || game.winner != PlayerHuman {
-		t.Fatalf("busted opponent should lose the match: finished=%v winner=%v", game.finished, game.winner)
+	if game.stacks[PlayerHuman] != 60 || game.stacks[PlayerAI] != 70 || game.pot != 0 {
+		t.Fatalf("the unmatched 20 should return; matched 30 should form a 60-chip pot: stacks=%v pot=%d", game.stacks, game.pot)
 	}
-	if game.stacks[PlayerHuman] != 150 || game.stacks[PlayerAI] != 0 || game.pot != 0 {
-		t.Fatalf("unmatched 10 must be returned and matched 20 doubled, plus 100-chip prize: stacks=%v pot=%d", game.stacks, game.pot)
+
+	game = allInRoyalFixture(30, 100)
+	game.streetBets[PlayerAI] = 20
+	game.contributions[PlayerAI] = 20
+	game.pot = 20
+	if game.CallAction(PlayerHuman) != PokerCheckCall || pokerActionButtons(game)[1] == PokerAllIn {
+		t.Fatal("all-in call should not be offered when the current wager fits the stack")
+	}
+	if !game.HumanAct(PokerCheckCall) || game.stacks[PlayerHuman] == 0 {
+		t.Fatal("a covered wager should be called normally without going all-in")
 	}
 }
 
@@ -486,27 +565,32 @@ func allInRoyalFixture(humanStack, aiStack int) *PokerGame {
 	deck[9] = PokerCard{Rank: 6, Suit: 2}
 	deck[11] = PokerCard{Rank: 8, Suit: 1}
 	return &PokerGame{
-		humanHole:    [2]PokerCard{deck[0], deck[2]},
-		aiHole:       [2]PokerCard{deck[1], deck[3]},
-		deck:         deck,
-		deckIndex:    8,
-		street:       StreetFlop,
-		community:    []PokerCard{deck[5], deck[6], deck[7]},
-		turn:         PlayerHuman,
-		stacks:       [2]int{humanStack, aiStack},
-		bigBlindSize: 10,
-		prizePool:    pokerPrizePoolChips,
-		rng:          rand.New(rand.NewSource(42)),
+		humanHole:     [2]PokerCard{deck[0], deck[2]},
+		aiHole:        [2]PokerCard{deck[1], deck[3]},
+		deck:          deck,
+		deckIndex:     8,
+		street:        StreetFlop,
+		community:     []PokerCard{deck[5], deck[6], deck[7]},
+		turn:          PlayerHuman,
+		stacks:        [2]int{humanStack, aiStack},
+		bigBlindSize:  10,
+		lastFullRaise: 10,
+		betMultiplier: 2,
+		prizePool:     pokerPrizePoolChips,
+		rng:           rand.New(rand.NewSource(42)),
 	}
 }
 
-func TestShortRaiseButtonBecomesAllIn(t *testing.T) {
-	game := allInRoyalFixture(40, 100)
+func TestInsufficientRaiseDoesNotBecomeAllInUnlessCallExceedsStack(t *testing.T) {
+	game := allInRoyalFixture(39, 100)
 	game.streetBets[PlayerAI] = 30
 	game.contributions[PlayerAI] = 30
 	game.pot = 30
-	if game.CanRaise(PlayerHuman) || game.RaiseAction(PlayerHuman) != PokerAllIn || pokerActionButtons(game)[2] != PokerAllIn {
-		t.Fatalf("40 chips cannot cover the call plus min raise; raise button action=%v", pokerActionButtons(game)[2])
+	if game.CanRaise(PlayerHuman) || pokerActionButtons(game)[2] != PokerRaise {
+		t.Fatalf("39 chips cannot cover the minimum raise-to; raise is disabled rather than all-in: canRaise=%v action=%v", game.CanRaise(PlayerHuman), pokerActionButtons(game)[2])
+	}
+	if game.CallAction(PlayerHuman) != PokerCheckCall {
+		t.Fatal("the call is covered by the stack and should remain a normal call")
 	}
 }
 
