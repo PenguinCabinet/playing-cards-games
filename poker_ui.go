@@ -133,8 +133,6 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 		label := labels[i]
 		text.Draw(screen, label, a.smallFont, rect.Min.X+(rect.Dx()-font.MeasureString(a.smallFont, label).Ceil())/2, rect.Min.Y+36, color.RGBA{255, 244, 215, 255})
 	}
-	betHint := fmt.Sprintf("ベット／レイズ額は %dチップ刻み。ブラインドは5ハンドごとに上がります。", game.raiseIncrement())
-	text.Draw(screen, betHint, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, betHint).Ceil()), 698, color.RGBA{193, 210, 197, 255})
 }
 
 func currentHumanHandName(game *PokerGame) string {

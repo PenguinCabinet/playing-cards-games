@@ -18,14 +18,7 @@ const (
 )
 
 var pokerBlindSchedule = [...][2]int{
-	{10, 20},
-	{15, 30},
-	{25, 50},
-	{50, 100},
-	{75, 150},
 	{100, 200},
-	{150, 300},
-	{200, 400},
 }
 
 const handsPerBlindLevel = 5
