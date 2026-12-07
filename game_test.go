@@ -132,6 +132,9 @@ func TestPokerBetSliderBoundsAreOnScreenAndSeparateFromActions(t *testing.T) {
 	if !track.In(slider) || !image.Pt(track.Max.X-1, track.Max.Y-1).In(slider) {
 		t.Fatalf("bet slider hit area %v does not cover track %v", slider, track)
 	}
+	if slider.Max.Y > pokerActionButtonBounds()[2].Min.Y {
+		t.Fatalf("bet slider should sit immediately above the bet button: slider=%v button=%v", slider, pokerActionButtonBounds()[2])
+	}
 	buttons := pokerBetMultiplierBounds()
 	for i, button := range buttons {
 		if button.Min.X < 0 || button.Max.X > screenWidth || button.Min.Y < 0 || button.Max.Y > screenHeight {
@@ -139,6 +142,9 @@ func TestPokerBetSliderBoundsAreOnScreenAndSeparateFromActions(t *testing.T) {
 		}
 		if button.Overlaps(slider) {
 			t.Errorf("multiplier button %d overlaps slider hit area", i)
+		}
+		if button.Max.Y > pokerActionButtonBounds()[2].Min.Y {
+			t.Errorf("multiplier button %d should be above bet action: %v", i, button)
 		}
 		if button.Overlaps(pokerActionButtonBounds()[0]) || button.Overlaps(pokerActionButtonBounds()[1]) || button.Overlaps(pokerActionButtonBounds()[2]) {
 			t.Errorf("multiplier button %d overlaps action buttons", i)

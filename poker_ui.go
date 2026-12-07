@@ -21,18 +21,18 @@ func pokerActionButtonBounds() [3]image.Rectangle {
 }
 
 func pokerBetSliderBounds() image.Rectangle {
-	return image.Rect(330, 75, 585, 105)
+	return image.Rect(320, 562, 588, 600)
 }
 
 func pokerBetSliderTrackBounds() image.Rectangle {
-	return image.Rect(345, 87, 565, 93)
+	return image.Rect(337, 578, 580, 585)
 }
 
 func pokerBetMultiplierBounds() [3]image.Rectangle {
 	return [3]image.Rectangle{
-		image.Rect(610, 77, 658, 103),
-		image.Rect(666, 77, 714, 103),
-		image.Rect(722, 77, 770, 103),
+		image.Rect(620, 565, 668, 594),
+		image.Rect(676, 565, 724, 594),
+		image.Rect(732, 565, 780, 594),
 	}
 }
 
@@ -104,13 +104,13 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 	if game.turn == PlayerAI && !game.finished {
 		turnText, turnColor = "AI のターン", color.RGBA{151, 211, 228, 255}
 	}
-	text.Draw(screen, turnText, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, turnText).Ceil()), 130, turnColor)
+	text.Draw(screen, turnText, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, turnText).Ceil()), 105, turnColor)
 
 	betMin, betMax, canSizeBet := game.BetRange(PlayerHuman)
 	if canSizeBet {
 		target := game.betTarget(PlayerHuman)
 		label := fmt.Sprintf("賭け先 %d [%d-%d]", target, betMin, betMax)
-		text.Draw(screen, label, a.smallFont, 176, 97, color.RGBA{232, 205, 151, 255})
+		text.Draw(screen, label, a.smallFont, 176, 593, color.RGBA{232, 205, 151, 255})
 		track := pokerBetSliderTrackBounds()
 		trackRect := image.Rect(track.Min.X, track.Min.Y-2, track.Max.X, track.Max.Y+2)
 		knobX := pokerBetSliderX(target, betMin, betMax)
@@ -140,9 +140,9 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 		}
 	} else if game.toCall(PlayerHuman) > game.stacks[PlayerHuman] && game.stacks[PlayerHuman] > 0 {
 		label := fmt.Sprintf("コール不足: オールイン %d", game.stacks[PlayerHuman])
-		text.Draw(screen, label, a.smallFont, 330, 97, color.RGBA{255, 190, 130, 255})
+		text.Draw(screen, label, a.smallFont, 330, 593, color.RGBA{255, 190, 130, 255})
 	} else {
-		text.Draw(screen, "ベット調整なし", a.smallFont, 390, 97, color.RGBA{112, 121, 106, 255})
+		text.Draw(screen, "ベット調整なし", a.smallFont, 390, 593, color.RGBA{112, 121, 106, 255})
 	}
 
 	text.Draw(screen, fmt.Sprintf("AI 残高 %dチップ", game.stacks[PlayerAI]), a.smallFont, 245, 143, color.RGBA{174, 211, 225, 255})
