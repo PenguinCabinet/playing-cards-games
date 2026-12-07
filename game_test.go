@@ -126,6 +126,15 @@ func TestTitleGameButtonsAreSeparateAndClickable(t *testing.T) {
 	}
 }
 
+func TestBetAmountTextCannotOverlapSlider(t *testing.T) {
+	for _, textWidth := range []int{40, 80, 120, 160, 200} {
+		label := image.Rect(pokerBetLabelX(textWidth), 576, pokerBetLabelX(textWidth)+textWidth, 600)
+		if label.Overlaps(pokerBetSliderBounds()) || label.Overlaps(pokerBetSliderTrackBounds()) {
+			t.Errorf("%dpx bet label overlaps slider: label=%v slider=%v", textWidth, label, pokerBetSliderBounds())
+		}
+	}
+}
+
 func TestPokerBetSliderBoundsAreOnScreenAndSeparateFromActions(t *testing.T) {
 	slider := pokerBetSliderBounds()
 	track := pokerBetSliderTrackBounds()

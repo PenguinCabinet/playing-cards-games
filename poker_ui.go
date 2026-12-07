@@ -24,6 +24,10 @@ func pokerBetSliderBounds() image.Rectangle {
 	return image.Rect(320, 562, 588, 600)
 }
 
+func pokerBetLabelX(textWidth int) int {
+	return pokerBetSliderBounds().Min.X - textWidth - 8
+}
+
 func pokerBetSliderTrackBounds() image.Rectangle {
 	return image.Rect(337, 578, 580, 585)
 }
@@ -109,8 +113,9 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 	betMin, betMax, canSizeBet := game.BetRange(PlayerHuman)
 	if canSizeBet {
 		target := game.betTarget(PlayerHuman)
-		label := fmt.Sprintf("賭け先 %d [%d-%d]", target, betMin, betMax)
-		text.Draw(screen, label, a.smallFont, 176, 593, color.RGBA{232, 205, 151, 255})
+		label := fmt.Sprintf("額 %d", target)
+		labelX := pokerBetLabelX(font.MeasureString(a.smallFont, label).Ceil())
+		text.Draw(screen, label, a.smallFont, labelX, 593, color.RGBA{232, 205, 151, 255})
 		track := pokerBetSliderTrackBounds()
 		trackRect := image.Rect(track.Min.X, track.Min.Y-2, track.Max.X, track.Max.Y+2)
 		knobX := pokerBetSliderX(target, betMin, betMax)
