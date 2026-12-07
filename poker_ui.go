@@ -27,6 +27,14 @@ func pokerResultButtonBounds() [2]image.Rectangle {
 	}
 }
 
+func pokerActionButtons(game *PokerGame) [3]PokerAction {
+	return [3]PokerAction{
+		PokerFold,
+		game.CallAction(PlayerHuman),
+		game.RaiseAction(PlayerHuman),
+	}
+}
+
 func (a *App) drawPokerCard(screen *ebiten.Image, card PokerCard, rect image.Rectangle, faceDown bool) {
 	if faceDown {
 		a.drawCardBack(screen, rect)
@@ -111,9 +119,8 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 	if raiseAction == PokerAllIn {
 		raiseLabel = fmt.Sprintf("オールイン %d", game.stacks[PlayerHuman])
 	}
-	callAction := game.CallAction(PlayerHuman)
 	labels := [...]string{"フォールド", game.CallLabel(), raiseLabel}
-	actions := [...]PokerAction{PokerFold, callAction, raiseAction}
+	actions := pokerActionButtons(game)
 	for i, rect := range pokerActionButtonBounds() {
 		enabled := game.turn == PlayerHuman && game.stacks[PlayerHuman] > 0
 		if actions[i] == PokerFold && game.toCall(PlayerHuman) == 0 {
@@ -267,9 +274,10 @@ func (s *TexasState) Update(int) pgfsm.Result {
 	if s.game.turn == PlayerHuman && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		x, y := ebiten.CursorPosition()
 		point := image.Pt(x, y)
+		actions := pokerActionButtons(s.game)
 		for i, rect := range pokerActionButtonBounds() {
 			if point.In(rect) {
-				s.game.HumanAct(PokerAction(i))
+				s.game.HumanAct(actions[i])
 				if s.game.handOver && !s.observedHandOver {
 					s.observedHandOver = true
 					if s.game.winner == PlayerHuman && !s.game.tie {

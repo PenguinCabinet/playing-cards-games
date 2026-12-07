@@ -435,8 +435,8 @@ func TestShortStackCanCallAllInAndWinTwiceItsMatchedWager(t *testing.T) {
 	game.streetBets[PlayerAI] = 30
 	game.contributions[PlayerAI] = 30
 	game.pot = 30
-	if game.CallAction(PlayerHuman) != PokerAllIn {
-		t.Fatal("a call that uses the whole stack should be offered as all-in")
+	if game.CallAction(PlayerHuman) != PokerAllIn || pokerActionButtons(game)[1] != PokerAllIn {
+		t.Fatal("the call button should be mapped to all-in when the stack only covers the call")
 	}
 	if !game.HumanAct(PokerAllIn) {
 		t.Fatal("short stack should be able to move all-in instead of folding")
@@ -505,8 +505,8 @@ func TestShortRaiseButtonBecomesAllIn(t *testing.T) {
 	game.streetBets[PlayerAI] = 30
 	game.contributions[PlayerAI] = 30
 	game.pot = 30
-	if game.CanRaise(PlayerHuman) || game.RaiseAction(PlayerHuman) != PokerAllIn {
-		t.Fatalf("40 chips cannot cover the call plus min raise, action=%v", game.RaiseAction(PlayerHuman))
+	if game.CanRaise(PlayerHuman) || game.RaiseAction(PlayerHuman) != PokerAllIn || pokerActionButtons(game)[2] != PokerAllIn {
+		t.Fatalf("40 chips cannot cover the call plus min raise; raise button action=%v", pokerActionButtons(game)[2])
 	}
 }
 
