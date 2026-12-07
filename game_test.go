@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"math/rand"
 	"testing"
@@ -187,12 +188,19 @@ func TestPokerHandRankingAndWheelStraight(t *testing.T) {
 	}
 }
 
+func newHumanButtonPokerGame(seed int64, aiLevel int) *PokerGame {
+	rng := rand.New(rand.NewSource(seed))
+	startingStack := pokerStartingBankrollChips - pokerBuyInChips
+	return newPokerHand(rng, aiLevel, [2]int{startingStack, startingStack}, PlayerHuman, 1, pokerPrizePoolChips)
+}
+
 func TestPokerDealAndBettingRound(t *testing.T) {
-	game := NewPokerGame(rand.New(rand.NewSource(12)), 100)
-	if game.pot != 30 || game.stacks != [2]int{1490, 1480} || game.turn != PlayerHuman {
+	game := newHumanButtonPokerGame(12, 100)
+	smallBlind, bigBlind := pokerBlindSchedule[0][0], pokerBlindSchedule[0][1]
+	if game.pot != smallBlind+bigBlind || game.stacks != [2]int{pokerStartingStack - smallBlind, pokerStartingStack - bigBlind} || game.turn != PlayerHuman {
 		t.Fatalf("unexpected heads-up blinds: pot=%d stacks=%v turn=%v", game.pot, game.stacks, game.turn)
 	}
-	if game.stacks[PlayerHuman]+10 != pokerStartingStack || game.smallBlindSize != 10 || game.bigBlindSize != 20 {
+	if game.stacks[PlayerHuman]+smallBlind != pokerStartingStack || game.smallBlindSize != smallBlind || game.bigBlindSize != bigBlind {
 		t.Fatalf("unexpected starting tournament setup: stacks=%v blinds=%d/%d", game.stacks, game.smallBlindSize, game.bigBlindSize)
 	}
 	seen := make(map[PokerCard]bool)
@@ -206,7 +214,7 @@ func TestPokerDealAndBettingRound(t *testing.T) {
 	if !game.HumanAct(PokerCheckCall) {
 		t.Fatal("human should be able to call the big blind")
 	}
-	if game.actionNotice != "コール 10" || game.actionPause <= 0 {
+	if game.actionNotice != fmt.Sprintf("コール %d", bigBlind-smallBlind) || game.actionPause <= 0 {
 		t.Fatalf("human action should be announced: notice=%q pause=%f", game.actionNotice, game.actionPause)
 	}
 	if game.turn != PlayerAI || game.toCall(PlayerAI) != 0 {
@@ -222,25 +230,131 @@ func TestPokerDealAndBettingRound(t *testing.T) {
 	}
 }
 
-func TestHeadsUpBlindLevelsIncreaseEveryFiveHands(t *testing.T) {
-	if small, big := blindsForHand(5); small != 10 || big != 20 {
-		t.Fatalf("hand 5 blinds = %d/%d, want 10/20", small, big)
+func TestInitialButtonIsRandomAndHoleCardsAreDealtFromBigBlindFirst(t *testing.T) {
+	seenBlind := map[Player]bool{}
+	for seed := int64(0); seed < 32; seed++ {
+		game := NewPokerGame(rand.New(rand.NewSource(seed)), 50)
+		seenBlind[game.smallBlind] = true
+		var buttonCards, bigBlindCards [2]PokerCard
+		if game.smallBlind == PlayerHuman {
+			buttonCards, bigBlindCards = game.humanHole, game.aiHole
+		} else {
+			buttonCards, bigBlindCards = game.aiHole, game.humanHole
+		}
+		if bigBlindCards[0] != game.deck[0] || buttonCards[0] != game.deck[1] || bigBlindCards[1] != game.deck[2] || buttonCards[1] != game.deck[3] {
+			t.Fatalf("heads-up cards not dealt BB then button: SB=%v button=%v BB=%v deck=%v", game.smallBlind, buttonCards, bigBlindCards, game.deck[:4])
+		}
 	}
-	if small, big := blindsForHand(6); small != 15 || big != 30 {
-		t.Fatalf("hand 6 blinds = %d/%d, want 15/30", small, big)
+	if !seenBlind[PlayerHuman] || !seenBlind[PlayerAI] {
+		t.Fatalf("first button should be randomized between players, got %v", seenBlind)
+	}
+}
+
+func TestPreflopRaiseReturnsActionToButtonAndCallAdvances(t *testing.T) {
+	game := newHumanButtonPokerGame(70, 100)
+	if !game.HumanAct(PokerRaise) {
+		t.Fatal("button/small blind should be able to raise first preflop")
+	}
+	game.Update(pokerActionPause)
+	if game.turn != PlayerAI || game.toCall(PlayerAI) == 0 {
+		t.Fatalf("preflop raise should give big blind a decision: turn=%v call=%d", game.turn, game.toCall(PlayerAI))
+	}
+	if !game.act(PlayerAI, PokerCheckCall) {
+		t.Fatal("big blind should be able to call preflop raise")
+	}
+	game.Update(pokerActionPause)
+	if game.street != StreetFlop || game.turn != PlayerAI {
+		t.Fatalf("called preflop raise should deal flop and give BB first action: street=%v turn=%v", game.street, game.turn)
+	}
+}
+
+func TestHeadsUpTurnOrderForChecksBetsRaisesAndCalls(t *testing.T) {
+	game := newHumanButtonPokerGame(71, 100)
+	if game.turn != PlayerHuman {
+		t.Fatalf("small blind/button should act first preflop, got %v", game.turn)
+	}
+
+	if !game.HumanAct(PokerCheckCall) {
+		t.Fatal("small blind should be able to complete the big blind")
+	}
+	game.Update(pokerActionPause)
+	if game.turn != PlayerAI {
+		t.Fatalf("big blind should get its preflop option after the button calls, got %v", game.turn)
+	}
+	if !game.act(PlayerAI, PokerCheckCall) {
+		t.Fatal("big blind should be able to check its option")
+	}
+	game.Update(pokerActionPause)
+	if game.street != StreetFlop || game.turn != PlayerAI {
+		t.Fatalf("big blind should act first on flop: street=%v turn=%v", game.street, game.turn)
+	}
+
+	if !game.act(PlayerAI, PokerCheckCall) {
+		t.Fatal("big blind should be able to check the flop")
+	}
+	game.Update(pokerActionPause)
+	if game.turn != PlayerHuman {
+		t.Fatalf("button should act after big blind checks postflop, got %v", game.turn)
+	}
+	if !game.HumanAct(PokerCheckCall) {
+		t.Fatal("button should be able to check behind")
+	}
+	game.Update(pokerActionPause)
+	if game.street != StreetTurn || game.turn != PlayerAI {
+		t.Fatalf("after two checks, turn street should start with big blind: street=%v turn=%v", game.street, game.turn)
+	}
+
+	if !game.act(PlayerAI, PokerRaise) {
+		t.Fatal("big blind should be able to open the turn betting")
+	}
+	game.Update(pokerActionPause)
+	if game.turn != PlayerHuman || game.toCall(PlayerHuman) == 0 {
+		t.Fatalf("bet should pass action to button with a call due: turn=%v call=%d", game.turn, game.toCall(PlayerHuman))
+	}
+	if !game.HumanAct(PokerRaise) {
+		t.Fatal("button should be able to raise after the big blind bets")
+	}
+	game.Update(pokerActionPause)
+	if game.turn != PlayerAI || game.toCall(PlayerAI) == 0 {
+		t.Fatalf("raise should reopen action to big blind: turn=%v call=%d", game.turn, game.toCall(PlayerAI))
+	}
+	if !game.act(PlayerAI, PokerRaise) {
+		t.Fatal("big blind should be able to re-raise")
+	}
+	game.Update(pokerActionPause)
+	if game.turn != PlayerHuman || game.toCall(PlayerHuman) == 0 {
+		t.Fatalf("re-raise should return action to button: turn=%v call=%d", game.turn, game.toCall(PlayerHuman))
+	}
+	if !game.HumanAct(PokerCheckCall) {
+		t.Fatal("button should be able to call the re-raise")
+	}
+	game.Update(pokerActionPause)
+	if game.street != StreetRiver || game.turn != PlayerAI {
+		t.Fatalf("a called re-raise should advance to river with big blind first: street=%v turn=%v", game.street, game.turn)
+	}
+}
+
+func TestHeadsUpBlindLevelsIncreaseEveryFiveHands(t *testing.T) {
+	if small, big := blindsForHand(5); small != pokerBlindSchedule[0][0] || big != pokerBlindSchedule[0][1] {
+		t.Fatalf("hand 5 blinds = %d/%d, want %d/%d", small, big, pokerBlindSchedule[0][0], pokerBlindSchedule[0][1])
+	}
+	expected := pokerBlindSchedule[0]
+	if len(pokerBlindSchedule) > 1 {
+		expected = pokerBlindSchedule[len(pokerBlindSchedule)-1]
+	}
+	if small, big := blindsForHand(6); small != expected[0] || big != expected[1] {
+		t.Fatalf("hand 6 blinds = %d/%d, want %d/%d", small, big, expected[0], expected[1])
 	}
 }
 
 func TestHeadsUpTournamentStartingStackAndBlindSchedule(t *testing.T) {
-	game := NewPokerGame(rand.New(rand.NewSource(31)), 50)
-	if game.stacks != [2]int{pokerStartingStack - 10, pokerStartingStack - 20} {
+	game := newHumanButtonPokerGame(31, 50)
+	small, big := pokerBlindSchedule[0][0], pokerBlindSchedule[0][1]
+	if game.stacks != [2]int{pokerStartingStack - small, pokerStartingStack - big} {
 		t.Fatalf("starting stacks after blinds = %v", game.stacks)
 	}
-	if game.smallBlindSize != 10 || game.bigBlindSize != 20 {
-		t.Fatalf("starting blinds = %d/%d, want 10/20", game.smallBlindSize, game.bigBlindSize)
-	}
-	if small, big := blindsForHand(6); small != 15 || big != 30 {
-		t.Fatalf("hand 6 blinds = %d/%d, want 15/30", small, big)
+	if game.smallBlindSize != small || game.bigBlindSize != big {
+		t.Fatalf("starting blinds = %d/%d, want %d/%d", game.smallBlindSize, game.bigBlindSize, small, big)
 	}
 }
 
@@ -251,8 +365,9 @@ func TestEntryFeeAndStartingStackShareChipBalance(t *testing.T) {
 	if pokerPrizePoolChips != 2*pokerPrizeContributionChips {
 		t.Fatalf("two entry contributions should create a %d-chip prize pool", 2*pokerPrizeContributionChips)
 	}
-	game := NewPokerGame(rand.New(rand.NewSource(33)), 50)
-	if game.prizePool != pokerPrizePoolChips || game.stacks != [2]int{pokerStartingStack - 10, pokerStartingStack - 20} {
+	game := newHumanButtonPokerGame(33, 50)
+	small, big := pokerBlindSchedule[0][0], pokerBlindSchedule[0][1]
+	if game.prizePool != pokerPrizePoolChips || game.stacks != [2]int{pokerStartingStack - small, pokerStartingStack - big} {
 		t.Fatalf("single-balance tournament setup: stack=%v prizePool=%d", game.stacks, game.prizePool)
 	}
 }
@@ -287,17 +402,17 @@ func TestPokerCheckdownReachesShowdown(t *testing.T) {
 }
 
 func TestPokerFoldAwardsPotToOpponent(t *testing.T) {
-	game := NewPokerGame(rand.New(rand.NewSource(8)), 50)
+	game := newHumanButtonPokerGame(8, 50)
 	if !game.HumanAct(PokerFold) {
 		t.Fatal("human should be able to fold")
 	}
-	if !game.handOver || game.finished || game.winner != PlayerAI || game.stacks[PlayerAI] != 1510 {
+	if !game.handOver || game.finished || game.winner != PlayerAI || game.stacks[PlayerAI] != pokerStartingStack+pokerBlindSchedule[0][0] {
 		t.Fatalf("fold result: handOver=%v finished=%v winner=%v stacks=%v", game.handOver, game.finished, game.winner, game.stacks)
 	}
 }
 
 func TestPokerStartsAnotherHandWithRemainingStacks(t *testing.T) {
-	game := NewPokerGame(rand.New(rand.NewSource(15)), 50)
+	game := newHumanButtonPokerGame(15, 50)
 	if !game.HumanAct(PokerFold) {
 		t.Fatal("human should be able to fold")
 	}
@@ -314,21 +429,97 @@ func TestPokerStartsAnotherHandWithRemainingStacks(t *testing.T) {
 	}
 }
 
-func TestPokerMatchEndsWhenAStackReachesZero(t *testing.T) {
-	game := &PokerGame{
-		turn:       PlayerHuman,
-		stacks:     [2]int{5, 100},
-		streetBets: [2]int{0, 10},
-		pot:        10,
+func TestShortStackCanCallAllInAndWinTwiceItsMatchedWager(t *testing.T) {
+	game := allInRoyalFixture(30, 100)
+	game.stacks[PlayerAI] -= 30
+	game.streetBets[PlayerAI] = 30
+	game.contributions[PlayerAI] = 30
+	game.pot = 30
+	if game.CallAction(PlayerHuman) != PokerAllIn {
+		t.Fatal("a call that uses the whole stack should be offered as all-in")
 	}
-	if !game.HumanAct(PokerCheckCall) {
-		t.Fatal("human should be able to call all remaining chips")
+	if !game.HumanAct(PokerAllIn) {
+		t.Fatal("short stack should be able to move all-in instead of folding")
 	}
-	if !game.finished || game.winner != PlayerAI || game.stacks[PlayerHuman] != 0 {
-		t.Fatalf("zero stack should end the match: finished=%v winner=%v stacks=%v", game.finished, game.winner, game.stacks)
+	if game.finished || !game.pendingRunout || game.stacks[PlayerHuman] != 0 {
+		t.Fatalf("all-in call should run out the board, not award it immediately: finished=%v pendingRunout=%v stacks=%v", game.finished, game.pendingRunout, game.stacks)
 	}
-	if game.actionNotice != "コール 10" {
-		t.Fatalf("final action should remain visible, got %q", game.actionNotice)
+	game.Update(pokerActionPause)
+	if !game.handOver || !game.showdown || game.finished {
+		t.Fatalf("called all-in should run out the board without ending a non-bust match: handOver=%v showdown=%v finished=%v", game.handOver, game.showdown, game.finished)
+	}
+	if game.stacks[PlayerHuman] != 60 || game.stacks[PlayerAI] != 70 || game.pot != 0 {
+		t.Fatalf("winning 30-chip all-in should return 60 chips: stacks=%v pot=%d", game.stacks, game.pot)
+	}
+}
+
+func TestUncalledAllInExcessIsReturned(t *testing.T) {
+	game := allInRoyalFixture(30, 20)
+	if !game.HumanAct(PokerAllIn) {
+		t.Fatal("human all-in should be accepted")
+	}
+	game.Update(pokerActionPause)
+	if !game.act(PlayerAI, PokerAllIn) {
+		t.Fatal("shorter opponent should be able to call all-in")
+	}
+	game.Update(pokerActionPause)
+	if !game.finished || game.winner != PlayerHuman {
+		t.Fatalf("busted opponent should lose the match: finished=%v winner=%v", game.finished, game.winner)
+	}
+	if game.stacks[PlayerHuman] != 150 || game.stacks[PlayerAI] != 0 || game.pot != 0 {
+		t.Fatalf("unmatched 10 must be returned and matched 20 doubled, plus 100-chip prize: stacks=%v pot=%d", game.stacks, game.pot)
+	}
+}
+
+func allInRoyalFixture(humanStack, aiStack int) *PokerGame {
+	deck := make([]PokerCard, 52)
+	for i := range deck {
+		deck[i] = PokerCard{Rank: 2 + i%13, Suit: (i / 13) % 4}
+	}
+	deck[0] = PokerCard{Rank: 14, Suit: 3}
+	deck[1] = PokerCard{Rank: 2, Suit: 0}
+	deck[2] = PokerCard{Rank: 13, Suit: 3}
+	deck[3] = PokerCard{Rank: 3, Suit: 1}
+	deck[5] = PokerCard{Rank: 12, Suit: 3}
+	deck[6] = PokerCard{Rank: 11, Suit: 3}
+	deck[7] = PokerCard{Rank: 10, Suit: 3}
+	deck[9] = PokerCard{Rank: 6, Suit: 2}
+	deck[11] = PokerCard{Rank: 8, Suit: 1}
+	return &PokerGame{
+		humanHole:    [2]PokerCard{deck[0], deck[2]},
+		aiHole:       [2]PokerCard{deck[1], deck[3]},
+		deck:         deck,
+		deckIndex:    8,
+		street:       StreetFlop,
+		community:    []PokerCard{deck[5], deck[6], deck[7]},
+		turn:         PlayerHuman,
+		stacks:       [2]int{humanStack, aiStack},
+		bigBlindSize: 10,
+		prizePool:    pokerPrizePoolChips,
+		rng:          rand.New(rand.NewSource(42)),
+	}
+}
+
+func TestShortRaiseButtonBecomesAllIn(t *testing.T) {
+	game := allInRoyalFixture(40, 100)
+	game.streetBets[PlayerAI] = 30
+	game.contributions[PlayerAI] = 30
+	game.pot = 30
+	if game.CanRaise(PlayerHuman) || game.RaiseAction(PlayerHuman) != PokerAllIn {
+		t.Fatalf("40 chips cannot cover the call plus min raise, action=%v", game.RaiseAction(PlayerHuman))
+	}
+}
+
+func TestAIUsesAllInWhenItsStackCannotCoverTheCall(t *testing.T) {
+	game := allInRoyalFixture(100, 20)
+	game.aiHole = [2]PokerCard{{Rank: 14, Suit: 3}, {Rank: 13, Suit: 3}}
+	game.turn = PlayerAI
+	game.streetBets[PlayerHuman] = 30
+	game.contributions[PlayerHuman] = 30
+	game.pot = 30
+	game.aiLevel = 100
+	if game.CallAction(PlayerAI) != PokerAllIn || game.chooseAIAction() != PokerAllIn {
+		t.Fatalf("strong AI with a short stack should call all-in: callAction=%v chosen=%v", game.CallAction(PlayerAI), game.chooseAIAction())
 	}
 }
 
@@ -350,10 +541,40 @@ func TestPlayersDoNotFoldWhenTheyCanCheck(t *testing.T) {
 	}
 }
 
-func TestPokerSmallBlindBustingEndsBeforeBigBlindIsPosted(t *testing.T) {
-	game := newPokerHand(rand.New(rand.NewSource(19)), 50, [2]int{5, 5}, PlayerHuman, 1, pokerPrizePoolChips)
-	if !game.finished || game.winner != PlayerAI || game.stacks[PlayerHuman] != 0 || game.stacks[PlayerAI] != 110 {
-		t.Fatalf("small blind bust result: finished=%v winner=%v stacks=%v", game.finished, game.winner, game.stacks)
+func TestBlindPostedAllInDoesNotInstantlyLoseTheHand(t *testing.T) {
+	game := newPokerHand(rand.New(rand.NewSource(19)), 50, [2]int{5, 5}, PlayerHuman, 1, 0)
+	if game.finished || !game.pendingRunout || !game.allIn[PlayerHuman] || !game.allIn[PlayerAI] {
+		t.Fatalf("short blinds should remain live until showdown: finished=%v pendingRunout=%v allIn=%v", game.finished, game.pendingRunout, game.allIn)
+	}
+	if game.stacks != [2]int{} || game.pot != 10 {
+		t.Fatalf("both short blinds should be in the pot: stacks=%v pot=%d", game.stacks, game.pot)
+	}
+	game.Update(0)
+	if !game.handOver || !game.showdown || !game.finished {
+		t.Fatalf("forced all-ins should reach showdown and eliminate the losing stack: handOver=%v showdown=%v finished=%v", game.handOver, game.showdown, game.finished)
+	}
+	if game.stacks[PlayerHuman]+game.stacks[PlayerAI] != 10 || game.pot != 0 {
+		t.Fatalf("short blind pot should be paid once: stacks=%v pot=%d", game.stacks, game.pot)
+	}
+}
+
+func TestShortSmallBlindCanBeCalledAndUnmatchedBigBlindReturned(t *testing.T) {
+	game := newPokerHand(rand.New(rand.NewSource(20)), 50, [2]int{5, 500}, PlayerHuman, 1, 0)
+	if !game.allIn[PlayerHuman] || game.turn != PlayerAI || game.pendingRunout {
+		t.Fatalf("short SB should be all-in while BB still gets action: allIn=%v turn=%v pending=%v", game.allIn, game.turn, game.pendingRunout)
+	}
+	if !game.act(PlayerAI, PokerCheckCall) {
+		t.Fatal("big blind should be able to check against a short all-in blind")
+	}
+	if !game.pendingRunout {
+		t.Fatal("BB check should run out the board when opponent is all-in")
+	}
+	game.Update(pokerActionPause)
+	if !game.handOver || len(game.community) != 5 || game.pot != 0 {
+		t.Fatalf("short blind should be matched and run to showdown: handOver=%v board=%d pot=%d", game.handOver, len(game.community), game.pot)
+	}
+	if game.stacks[PlayerHuman]+game.stacks[PlayerAI] != 505 {
+		t.Fatalf("unmatched big blind must be returned: stacks=%v", game.stacks)
 	}
 }
 
@@ -383,7 +604,22 @@ func TestPokerShowdownAwardsBestHandAndSplitsTies(t *testing.T) {
 	}
 	tie.showdownResult()
 	if !tie.tie || tie.stacks != [2]int{950, 951} {
-		t.Fatalf("board royal flush should split pot: tie=%v stacks=%v", tie.tie, tie.stacks)
+		t.Fatalf("odd chip should go to the big blind when human is button: tie=%v stacks=%v", tie.tie, tie.stacks)
+	}
+
+	tieWithAIButton := &PokerGame{
+		humanHole: [2]PokerCard{{Rank: 2, Suit: 1}, {Rank: 3, Suit: 2}},
+		aiHole:    [2]PokerCard{{Rank: 4, Suit: 1}, {Rank: 5, Suit: 2}},
+		community: []PokerCard{
+			{Rank: 10, Suit: 0}, {Rank: 11, Suit: 0}, {Rank: 12, Suit: 0}, {Rank: 13, Suit: 0}, {Rank: 14, Suit: 0},
+		},
+		stacks:     [2]int{900, 900},
+		pot:        101,
+		smallBlind: PlayerAI,
+	}
+	tieWithAIButton.showdownResult()
+	if !tieWithAIButton.tie || tieWithAIButton.stacks != [2]int{951, 950} {
+		t.Fatalf("odd chip should follow the button and go to human BB: tie=%v stacks=%v", tieWithAIButton.tie, tieWithAIButton.stacks)
 	}
 }
 

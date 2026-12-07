@@ -103,18 +103,26 @@ func (a *App) drawTexasHoldem(screen *ebiten.Image, game *PokerGame, elapsed flo
 	if game.handOver {
 		return
 	}
+	raiseAction := game.RaiseAction(PlayerHuman)
 	raiseLabel := fmt.Sprintf("レイズ %d", game.raiseIncrement())
 	if game.toCall(PlayerHuman) == 0 {
 		raiseLabel = fmt.Sprintf("ベット %d", game.raiseIncrement())
 	}
+	if raiseAction == PokerAllIn {
+		raiseLabel = fmt.Sprintf("オールイン %d", game.stacks[PlayerHuman])
+	}
+	callAction := game.CallAction(PlayerHuman)
 	labels := [...]string{"フォールド", game.CallLabel(), raiseLabel}
-	actions := [...]PokerAction{PokerFold, PokerCheckCall, PokerRaise}
+	actions := [...]PokerAction{PokerFold, callAction, raiseAction}
 	for i, rect := range pokerActionButtonBounds() {
-		enabled := game.turn == PlayerHuman
+		enabled := game.turn == PlayerHuman && game.stacks[PlayerHuman] > 0
 		if actions[i] == PokerFold && game.toCall(PlayerHuman) == 0 {
 			enabled = false
 		}
 		if actions[i] == PokerRaise && !game.CanRaise(PlayerHuman) {
+			enabled = false
+		}
+		if actions[i] == PokerAllIn && game.stacks[PlayerHuman] <= 0 {
 			enabled = false
 		}
 		fill := color.RGBA{37, 86, 70, 255}

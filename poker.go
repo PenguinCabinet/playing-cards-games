@@ -214,6 +214,7 @@ const (
 	PokerFold PokerAction = iota
 	PokerCheckCall
 	PokerRaise
+	PokerAllIn
 )
 
 type PokerGame struct {
@@ -226,8 +227,12 @@ type PokerGame struct {
 	turn           Player
 	stacks         [2]int
 	streetBets     [2]int
+	contributions  [2]int
+	allIn          [2]bool
 	pot            int
 	acted          [2]bool
+	raiseLocked    [2]bool
+	pendingRunout  bool
 	aiLevel        int
 	aiWait         float64
 	rng            *rand.Rand
@@ -254,7 +259,8 @@ type PokerGame struct {
 
 func NewPokerGame(rng *rand.Rand, aiLevel int) *PokerGame {
 	startingStack := pokerStartingBankrollChips - pokerBuyInChips
-	return newPokerHand(rng, aiLevel, [2]int{startingStack, startingStack}, PlayerHuman, 1, pokerPrizePoolChips)
+	button := Player(rng.Intn(2))
+	return newPokerHand(rng, aiLevel, [2]int{startingStack, startingStack}, button, 1, pokerPrizePoolChips)
 }
 
 func newPokerHand(rng *rand.Rand, aiLevel int, stacks [2]int, smallBlind Player, handNumber, prizePool int) *PokerGame {
@@ -288,16 +294,25 @@ func newPokerHand(rng *rand.Rand, aiLevel int, stacks [2]int, smallBlind Player,
 		bigBlindSize:   bigBlindSize,
 		prizePool:      prizePool,
 	}
-	game.humanHole = [2]PokerCard{deck[0], deck[2]}
-	game.aiHole = [2]PokerCard{deck[1], deck[3]}
-	game.pay(smallBlind, smallBlindSize)
-	if game.stacks[smallBlind] == 0 {
-		game.finishByBroke(Player(1 - smallBlind))
-		return game
+	bigBlind := Player(1 - smallBlind)
+	if smallBlind == PlayerHuman {
+		game.humanHole = [2]PokerCard{deck[1], deck[3]}
+		game.aiHole = [2]PokerCard{deck[0], deck[2]}
+	} else {
+		game.aiHole = [2]PokerCard{deck[1], deck[3]}
+		game.humanHole = [2]PokerCard{deck[0], deck[2]}
 	}
-	game.pay(Player(1-smallBlind), bigBlindSize)
-	if game.stacks[1-smallBlind] == 0 {
-		game.finishByBroke(smallBlind)
+	game.pay(smallBlind, smallBlindSize)
+	game.allIn[smallBlind] = game.stacks[smallBlind] == 0
+	game.pay(bigBlind, bigBlindSize)
+	game.allIn[bigBlind] = game.stacks[bigBlind] == 0
+	switch {
+	case game.allIn[PlayerHuman] && game.allIn[PlayerAI]:
+		game.pendingRunout = true
+	case game.allIn[smallBlind]:
+		game.turn = bigBlind
+	case game.allIn[bigBlind]:
+		game.turn = smallBlind
 	}
 	return game
 }
@@ -316,7 +331,7 @@ func (g *PokerGame) toCall(player Player) int {
 }
 
 func (g *PokerGame) CanRaise(player Player) bool {
-	if g.finished || g.handOver || g.actionPause > 0 || g.handPause > 0 {
+	if g.finished || g.handOver || g.actionPause > 0 || g.handPause > 0 || g.allIn[player] || g.allIn[1-player] || g.raiseLocked[player] {
 		return false
 	}
 	target := g.betTarget(player)
@@ -346,21 +361,38 @@ func (g *PokerGame) HumanAct(action PokerAction) bool {
 	return g.act(PlayerHuman, action)
 }
 
+func (g *PokerGame) CallAction(player Player) PokerAction {
+	if g.stacks[player] > 0 && g.toCall(player) >= g.stacks[player] {
+		return PokerAllIn
+	}
+	return PokerCheckCall
+}
+
+func (g *PokerGame) RaiseAction(player Player) PokerAction {
+	if !g.allIn[1-player] && !g.raiseLocked[player] && g.stacks[player] > g.toCall(player) && !g.CanRaise(player) {
+		return PokerAllIn
+	}
+	return PokerRaise
+}
+
 func (g *PokerGame) act(player Player, action PokerAction) bool {
-	if g.finished || g.handOver || g.actionPause > 0 || g.handPause > 0 || g.turn != player {
+	if g.finished || g.handOver || g.actionPause > 0 || g.handPause > 0 || g.turn != player || g.allIn[player] {
 		return false
 	}
 	actionText := ""
 	callAmount := g.toCall(player)
 	switch action {
 	case PokerFold:
-		if callAmount == 0 {
+		if callAmount == 0 || g.stacks[player] == 0 {
 			return false
 		}
 		g.finishByFold(Player(1 - player))
 		g.showAction(player, "フォールド")
 		return true
 	case PokerCheckCall:
+		if callAmount > g.stacks[player] {
+			return false
+		}
 		if callAmount > 0 {
 			actionText = fmt.Sprintf("コール %d", callAmount)
 		} else {
@@ -373,28 +405,62 @@ func (g *PokerGame) act(player Player, action PokerAction) bool {
 			return false
 		}
 		target := g.betTarget(player)
-		if callAmount == 0 {
+		amount := target - g.streetBets[player]
+		if amount == g.stacks[player] {
+			actionText = fmt.Sprintf("オールイン %d", amount)
+		} else if callAmount == 0 {
 			actionText = fmt.Sprintf("ベット %d", g.raiseIncrement())
 		} else {
 			actionText = fmt.Sprintf("レイズ %d", g.raiseIncrement())
 		}
-		g.pay(player, target-g.streetBets[player])
-		g.streetBets[player] = target
+		g.pay(player, amount)
 		g.acted[player] = true
 		g.acted[1-player] = false
+		g.raiseLocked[1-player] = false
+	case PokerAllIn:
+		if g.stacks[player] <= 0 {
+			return false
+		}
+		amount := g.stacks[player]
+		opponent := Player(1 - player)
+		previousHigh := g.streetBets[opponent]
+		opponentActed := g.acted[opponent]
+		actionText = fmt.Sprintf("オールイン %d", amount)
+		g.pay(player, amount)
+		g.allIn[player] = true
+		g.acted[player] = true
+		if g.streetBets[player] <= previousHigh || g.allIn[opponent] {
+			g.pendingRunout = true
+		} else {
+			raiseSize := g.streetBets[player] - previousHigh
+			if raiseSize >= g.raiseIncrement() {
+				g.acted[opponent] = false
+				g.raiseLocked[opponent] = false
+			} else if opponentActed {
+				g.raiseLocked[opponent] = true
+			}
+			g.turn = opponent
+		}
 	default:
 		return false
 	}
 
 	if g.stacks[player] == 0 {
-		g.finishByBroke(Player(1 - player))
-		g.showAction(player, actionText)
-		return true
+		g.allIn[player] = true
 	}
-	if g.acted[PlayerHuman] && g.acted[PlayerAI] &&
+	if g.allIn[player] && g.streetBets[player] <= g.streetBets[1-player] {
+		g.pendingRunout = true
+	} else if g.allIn[1-player] && g.streetBets[player] >= g.streetBets[1-player] {
+		g.pendingRunout = true
+	}
+	if !g.pendingRunout && g.acted[PlayerHuman] && g.acted[PlayerAI] &&
 		g.streetBets[PlayerHuman] == g.streetBets[PlayerAI] {
-		g.pendingAdvance = true
-	} else {
+		if g.allIn[PlayerHuman] || g.allIn[PlayerAI] {
+			g.pendingRunout = true
+		} else {
+			g.pendingAdvance = true
+		}
+	} else if !g.pendingRunout && !(action == PokerAllIn && g.turn == Player(1-player)) {
 		g.turn = Player(1 - player)
 	}
 	if g.turn == PlayerAI {
@@ -420,11 +486,30 @@ func (g *PokerGame) pay(player Player, amount int) {
 	g.stacks[player] -= amount
 	g.pot += amount
 	g.streetBets[player] += amount
+	g.contributions[player] += amount
+}
+
+func (g *PokerGame) refundUncalledExcess() {
+	if g.contributions[PlayerHuman] > g.contributions[PlayerAI] {
+		g.refund(PlayerHuman, g.contributions[PlayerHuman]-g.contributions[PlayerAI])
+	} else if g.contributions[PlayerAI] > g.contributions[PlayerHuman] {
+		g.refund(PlayerAI, g.contributions[PlayerAI]-g.contributions[PlayerHuman])
+	}
+}
+
+func (g *PokerGame) refund(player Player, amount int) {
+	if amount <= 0 {
+		return
+	}
+	g.stacks[player] += amount
+	g.pot -= amount
+	g.contributions[player] -= amount
 }
 
 func (g *PokerGame) advanceStreet() {
 	g.streetBets = [2]int{}
 	g.acted = [2]bool{}
+	g.raiseLocked = [2]bool{}
 	switch g.street {
 	case StreetPreflop:
 		g.street = StreetFlop
@@ -445,6 +530,13 @@ func (g *PokerGame) advanceStreet() {
 	}
 }
 
+func (g *PokerGame) runoutToShowdown() {
+	g.refundUncalledExcess()
+	for g.street != StreetShowdown {
+		g.advanceStreet()
+	}
+}
+
 func (g *PokerGame) dealCommunity(count int) {
 	g.deckIndex++
 	g.community = append(g.community, g.deck[g.deckIndex:g.deckIndex+count]...)
@@ -455,20 +547,11 @@ func (g *PokerGame) finishByFold(winner Player) {
 	g.handOver = true
 	g.winner = winner
 	g.stacks[winner] += g.pot
+	g.pot = 0
 	if winner == PlayerHuman {
 		g.result = "AIがフォールドしました"
 	} else {
 		g.result = "あなたがフォールドしました"
-	}
-}
-
-func (g *PokerGame) finishByBroke(winner Player) {
-	g.handOver = true
-	g.stacks[winner] += g.pot
-	if winner == PlayerHuman {
-		g.finishMatch(winner, "AIの所持金が0になりました")
-	} else {
-		g.finishMatch(winner, "あなたの所持金が0になりました")
 	}
 }
 
@@ -483,6 +566,7 @@ func (g *PokerGame) showdownResult() {
 	g.street = StreetShowdown
 	g.handOver = true
 	g.showdown = true
+	pot := g.pot
 	humanCards := append(append([]PokerCard{}, g.humanHole[:]...), g.community...)
 	aiCards := append(append([]PokerCard{}, g.aiHole[:]...), g.community...)
 	g.humanHand, _ = EvaluateBest(humanCards)
@@ -491,17 +575,22 @@ func (g *PokerGame) showdownResult() {
 	case 1:
 		g.winner = PlayerHuman
 		g.result = "あなたの勝ち"
-		g.stacks[PlayerHuman] += g.pot
+		g.stacks[PlayerHuman] += pot
 	case -1:
 		g.winner = PlayerAI
 		g.result = "AIの勝ち"
-		g.stacks[PlayerAI] += g.pot
+		g.stacks[PlayerAI] += pot
 	default:
 		g.tie = true
 		g.result = "引き分け"
-		g.stacks[PlayerHuman] += g.pot / 2
-		g.stacks[PlayerAI] += g.pot - g.pot/2
+		g.stacks[PlayerHuman] += pot / 2
+		g.stacks[PlayerAI] += pot / 2
+		if pot%2 != 0 {
+			bigBlind := Player(1 - g.smallBlind)
+			g.stacks[bigBlind]++
+		}
 	}
+	g.pot = 0
 	g.handMessage = g.result
 	g.handPause = pokerHandPause
 	if g.stacks[PlayerHuman] == 0 {
@@ -522,6 +611,9 @@ func (g *PokerGame) Update(delta float64) {
 		if g.handOver {
 			g.handMessage = g.result
 			g.handPause = pokerHandPause
+		} else if g.pendingRunout {
+			g.pendingRunout = false
+			g.runoutToShowdown()
 		} else if g.pendingAdvance {
 			g.pendingAdvance = false
 			g.advanceStreet()
@@ -539,7 +631,12 @@ func (g *PokerGame) Update(delta float64) {
 		}
 		return
 	}
-	if g.finished || g.handOver || g.turn != PlayerAI {
+	if g.pendingRunout && !g.finished && !g.handOver {
+		g.pendingRunout = false
+		g.runoutToShowdown()
+		return
+	}
+	if g.finished || g.handOver || g.allIn[g.turn] || g.turn != PlayerAI {
 		return
 	}
 	g.aiWait -= delta
@@ -550,31 +647,44 @@ func (g *PokerGame) Update(delta float64) {
 }
 
 func (g *PokerGame) chooseAIAction() PokerAction {
-	actions := []PokerAction{PokerCheckCall}
-	if g.toCall(PlayerAI) > 0 {
+	callAmount := g.toCall(PlayerAI)
+	callAction := g.CallAction(PlayerAI)
+	actions := []PokerAction{callAction}
+	if callAmount > 0 {
 		actions = append(actions, PokerFold)
 	}
-	if g.CanRaise(PlayerAI) {
-		actions = append(actions, PokerRaise)
+	raiseAction := g.RaiseAction(PlayerAI)
+	if g.CanRaise(PlayerAI) || raiseAction == PokerAllIn {
+		actions = append(actions, raiseAction)
 	}
 	if g.rng.Intn(100) >= g.aiLevel {
 		return actions[g.rng.Intn(len(actions))]
 	}
 
 	strength := g.handStrength()
-	if g.toCall(PlayerAI) > 0 {
-		if strength < 0.22 && g.toCall(PlayerAI) >= 40 {
+	if callAmount > 0 {
+		if strength < 0.22 && callAmount >= g.bigBlindSize*2 {
 			return PokerFold
 		}
-		if strength >= 0.78 && g.CanRaise(PlayerAI) {
+		if strength >= 0.78 {
+			if g.CanRaise(PlayerAI) {
+				return PokerRaise
+			}
+			if raiseAction == PokerAllIn {
+				return PokerAllIn
+			}
+		}
+		return callAction
+	}
+	if strength >= 0.58 {
+		if g.CanRaise(PlayerAI) {
 			return PokerRaise
 		}
-		return PokerCheckCall
+		if raiseAction == PokerAllIn {
+			return PokerAllIn
+		}
 	}
-	if strength >= 0.58 && g.CanRaise(PlayerAI) {
-		return PokerRaise
-	}
-	return PokerCheckCall
+	return callAction
 }
 
 func (g *PokerGame) handStrength() float64 {
@@ -621,7 +731,12 @@ func (g *PokerGame) handStrength() float64 {
 }
 
 func (g *PokerGame) CallLabel() string {
-	if amount := g.toCall(PlayerHuman); amount > 0 {
+	player := PlayerHuman
+	amount := g.toCall(player)
+	if g.stacks[player] > 0 && amount >= g.stacks[player] {
+		return fmt.Sprintf("オールイン %d", g.stacks[player])
+	}
+	if amount > 0 {
 		return fmt.Sprintf("コール %d", amount)
 	}
 	return "チェック"
