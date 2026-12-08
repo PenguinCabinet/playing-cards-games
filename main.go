@@ -136,7 +136,7 @@ func (a *App) drawDifficulty(screen *ebiten.Image, level int, kind GameKind) {
 	label := "AI レベル選択"
 	text.Draw(screen, label, a.titleFont, centeredTextX(font.MeasureString(a.titleFont, label).Ceil()), 174, color.RGBA{255, 245, 220, 255})
 	if kind == GameTexasHoldem {
-		label = fmt.Sprintf("テキサスホールデム  参加料 %dチップ（賞金 %d + 手数料 %d）", pokerBuyInChips, pokerPrizeContributionChips, pokerEntryFeeChips)
+		label = fmt.Sprintf("テキサスホールデム")
 	} else {
 		label = "神経衰弱のAIレベル"
 	}
@@ -173,7 +173,6 @@ func (a *App) drawDifficulty(screen *ebiten.Image, level int, kind GameKind) {
 		default:
 			explanation = fmt.Sprintf("AIは%d%%の確率で手札の強さを考慮します", level)
 		}
-		detail = "参加前残高 1,555チップ → 参加料55チップ控除 → 対戦残高1,500チップ"
 	} else {
 		switch level {
 		case 0:
@@ -198,7 +197,6 @@ func (a *App) drawDifficulty(screen *ebiten.Image, level int, kind GameKind) {
 	a.fillRect(screen, button, borderColor)
 	a.fillRect(screen, image.Rect(button.Min.X+2, button.Min.Y+2, button.Max.X-2, button.Max.Y-2), buttonColor)
 	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 623, textColor)
-	text.Draw(screen, "← → で選択 / ENTER で決定", a.smallFont, centeredTextX(font.MeasureString(a.smallFont, "← → で選択 / ENTER で決定").Ceil()), 685, color.RGBA{150, 180, 164, 255})
 }
 
 type DifficultyState struct {

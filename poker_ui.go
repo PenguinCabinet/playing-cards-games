@@ -64,8 +64,8 @@ func pokerBetValueAtX(x, minimum, maximum int) int {
 
 func pokerResultButtonBounds() [2]image.Rectangle {
 	return [2]image.Rectangle{
-		image.Rect(220, 575, 470, 635),
-		image.Rect(490, 575, 740, 635),
+		image.Rect(220, 375, 470, 435),
+		image.Rect(490, 375, 740, 435),
 	}
 }
 
@@ -263,22 +263,13 @@ func (a *App) drawPokerHandSummary(screen *ebiten.Image, game *PokerGame) {
 }
 
 func (a *App) drawPokerResult(screen *ebiten.Image, game *PokerGame) {
-	panel := image.Rect(170, 245, 790, 560)
+	panel := image.Rect(170, 245, 790, 360)
 	a.fillRect(screen, panel, color.RGBA{5, 27, 25, 225})
 	label := "あなたの勝ち！"
 	if game.winner == PlayerAI {
 		label = "AIの勝ち"
 	}
 	text.Draw(screen, label, a.titleFont, centeredTextX(font.MeasureString(a.titleFont, label).Ceil()), 320, color.RGBA{255, 245, 220, 255})
-	text.Draw(screen, game.result, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, game.result).Ceil()), 356, color.RGBA{193, 210, 197, 255})
-	if game.showdown {
-		label = fmt.Sprintf("あなた: %s    AI: %s", pokerHandNames[game.humanHand.Category], pokerHandNames[game.aiHand.Category])
-		text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 390, color.RGBA{232, 205, 151, 255})
-	}
-	label = fmt.Sprintf("大会賞金プール %dチップ", game.prizePool)
-	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 423, color.RGBA{232, 205, 151, 255})
-	label = fmt.Sprintf("最終残高  あなた %dチップ    AI %dチップ", game.stacks[PlayerHuman], game.stacks[PlayerAI])
-	text.Draw(screen, label, a.smallFont, centeredTextX(font.MeasureString(a.smallFont, label).Ceil()), 458, color.RGBA{193, 210, 197, 255})
 
 	labels := [...]string{"もう一度遊ぶ", "タイトルへ戻る"}
 	for i, rect := range pokerResultButtonBounds() {
