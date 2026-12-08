@@ -116,17 +116,19 @@ func (a *App) drawTitle(screen *ebiten.Image) {
 		screen.DrawImage(a.faces[face], op)
 	}
 
-	labels := [...]string{"神経衰弱", "テキサスホールデム"}
+	labels := [...]string{"神経衰弱", "テキサスホールデム", "スピード"}
 	for i, button := range titleGameButtonBounds() {
 		border := color.RGBA{221, 179, 99, 255}
 		if i == 1 {
 			border = color.RGBA{151, 211, 228, 255}
+		} else if i == 2 {
+			border = color.RGBA{151, 211, 174, 255}
 		}
 		a.fillRect(screen, image.Rect(button.Min.X, button.Min.Y+4, button.Max.X, button.Max.Y+4), color.RGBA{4, 22, 20, 170})
 		a.fillRect(screen, button, border)
 		a.fillRect(screen, image.Rect(button.Min.X+2, button.Min.Y+2, button.Max.X-2, button.Max.Y-2), color.RGBA{37, 86, 70, 255})
 		label = labels[i]
-		text.Draw(screen, label, a.bodyFont, button.Min.X+(button.Dx()-font.MeasureString(a.bodyFont, label).Ceil())/2, 524, color.RGBA{255, 244, 215, 255})
+		text.Draw(screen, label, a.bodyFont, button.Min.X+(button.Dx()-font.MeasureString(a.bodyFont, label).Ceil())/2, button.Min.Y+39, color.RGBA{255, 244, 215, 255})
 	}
 }
 
@@ -135,9 +137,12 @@ func (a *App) drawDifficulty(screen *ebiten.Image, level int, kind GameKind) {
 	a.fillRect(screen, image.Rect(0, 0, screenWidth, 8), color.RGBA{213, 173, 95, 255})
 	label := "AI レベル選択"
 	text.Draw(screen, label, a.titleFont, centeredTextX(font.MeasureString(a.titleFont, label).Ceil()), 174, color.RGBA{255, 245, 220, 255})
-	if kind == GameTexasHoldem {
-		label = fmt.Sprintf("テキサスホールデム")
-	} else {
+	switch kind {
+	case GameTexasHoldem:
+		label = "テキサスホールデム"
+	case GameSpeed:
+		label = "スピード"
+	default:
 		label = "神経衰弱のAIレベル"
 	}
 	text.Draw(screen, label, a.bodyFont, centeredTextX(font.MeasureString(a.bodyFont, label).Ceil()), 224, color.RGBA{193, 210, 197, 255})
@@ -173,6 +178,17 @@ func (a *App) drawDifficulty(screen *ebiten.Image, level int, kind GameKind) {
 		default:
 			explanation = fmt.Sprintf("AIは%d%%の確率で手札の強さを考慮します", level)
 		}
+	} else if kind == GameSpeed {
+		switch level {
+		case 0:
+			explanation = "AIはゆっくりカードを出します"
+		case 100:
+			explanation = "AIは素早く、次の手も考えてカードを出します"
+		default:
+			explanation = fmt.Sprintf("AIの反応速度と先読み：%d%%", level)
+		}
+		minimumDelay, maximumDelay := speedAIReactionDelayBounds(level)
+		detail = fmt.Sprintf("AIの1手ごとの待ち時間：約%.1f〜%.1f秒", minimumDelay, maximumDelay)
 	} else {
 		switch level {
 		case 0:
@@ -217,6 +233,15 @@ func (s *DifficultyState) startGame() pgfsm.Result {
 		return pgfsm.Result{
 			Code:      pgfsm.CodeChange,
 			NextState: &TexasState{app: s.app, game: game},
+		}
+	}
+	if s.kind == GameSpeed {
+		return pgfsm.Result{
+			Code: pgfsm.CodeChange,
+			NextState: &SpeedState{
+				app:  s.app,
+				game: NewSpeedGame(rand.New(rand.NewSource(time.Now().UnixNano())), s.level),
+			},
 		}
 	}
 	return pgfsm.Result{

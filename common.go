@@ -20,6 +20,7 @@ type GameKind int
 const (
 	GameMemory GameKind = iota
 	GameTexasHoldem
+	GameSpeed
 )
 
 // Player identifies either the human or the AI in both games.
@@ -41,10 +42,11 @@ func resultButtonBounds() [2]image.Rectangle {
 	}
 }
 
-func titleGameButtonBounds() [2]image.Rectangle {
-	return [2]image.Rectangle{
+func titleGameButtonBounds() [3]image.Rectangle {
+	return [3]image.Rectangle{
 		image.Rect(170, 485, 470, 545),
 		image.Rect(490, 485, 790, 545),
+		image.Rect(342, 560, 618, 620),
 	}
 }
 

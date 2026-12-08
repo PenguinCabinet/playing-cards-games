@@ -34,13 +34,21 @@ func TestResultButtonsAreVisibleAndSeparate(t *testing.T) {
 
 func TestTitleGameButtonsAreSeparateAndClickable(t *testing.T) {
 	buttons := titleGameButtonBounds()
-	if buttons[0].Overlaps(buttons[1]) {
-		t.Fatal("game selection buttons should not overlap")
-	}
-	for _, button := range buttons {
+	for i, button := range buttons {
+		for j := i + 1; j < len(buttons); j++ {
+			if button.Overlaps(buttons[j]) {
+				t.Fatalf("game selection buttons %d and %d overlap", i, j)
+			}
+		}
+		if button.Min.X < 0 || button.Max.X > screenWidth || button.Min.Y < 0 || button.Max.Y > screenHeight {
+			t.Fatalf("game selection button is outside the screen: %v", button)
+		}
 		if !image.Pt(button.Min.X+button.Dx()/2, button.Min.Y+button.Dy()/2).In(button) {
 			t.Fatalf("button center is not clickable: %v", button)
 		}
+	}
+	if GameKind(len(buttons)-1) != GameSpeed {
+		t.Fatalf("last game selection maps to %v, want speed", GameKind(len(buttons)-1))
 	}
 }
 
