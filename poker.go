@@ -31,13 +31,6 @@ func blindsForHand(handNumber int) (int, int) {
 	return pokerBlindSchedule[level][0], pokerBlindSchedule[level][1]
 }
 
-type GameKind int
-
-const (
-	GameMemory GameKind = iota
-	GameTexasHoldem
-)
-
 var pokerSuitNames = [...]string{"clubs", "diamonds", "hearts", "spades"}
 var pokerRankNames = [...]string{"2", "3", "4", "5", "6", "7", "8", "9", "10", "jack", "queen", "king", "ace"}
 

@@ -1,15 +1,10 @@
 package main
 
-import (
-	"image"
-	"math"
-	"math/rand"
-)
+import "math/rand"
 
 const (
 	pairsPerGame     = 8
 	mismatchShowTime = 0.8
-	effectDuration   = 1.5
 )
 
 type Card struct {
@@ -26,13 +21,6 @@ const (
 	FlipOpened
 	FlipMatched
 	FlipMismatch
-)
-
-type Player int
-
-const (
-	PlayerHuman Player = iota
-	PlayerAI
 )
 
 type Board struct {
@@ -248,49 +236,4 @@ func (g *MatchGame) chooseAIPair() [2]int {
 		second++
 	}
 	return [2]int{available[first], available[second]}
-}
-
-type Spark struct {
-	x, y    float64
-	vx, vy  float64
-	life    float64
-	size    float64
-	colorID int
-}
-
-type MatchEffect struct {
-	sparks []Spark
-}
-
-func (e *MatchEffect) Burst(first, second image.Point) {
-	for _, center := range []image.Point{first, second} {
-		for i := 0; i < 32; i++ {
-			angle := 2 * math.Pi * float64(i) / 32
-			speed := 90 + float64(i%7)*24
-			e.sparks = append(e.sparks, Spark{
-				x:       float64(center.X),
-				y:       float64(center.Y),
-				vx:      math.Cos(angle) * speed,
-				vy:      math.Sin(angle)*speed - 30,
-				life:    effectDuration * (0.8 + float64(i%5)*0.05),
-				size:    float64(7 + (i%4)*2),
-				colorID: i % 8,
-			})
-		}
-	}
-}
-
-func (e *MatchEffect) Update(delta float64) {
-	active := e.sparks[:0]
-	for _, spark := range e.sparks {
-		spark.life -= delta
-		if spark.life <= 0 {
-			continue
-		}
-		spark.x += spark.vx * delta
-		spark.y += spark.vy * delta
-		spark.vy += 120 * delta
-		active = append(active, spark)
-	}
-	e.sparks = active
 }
