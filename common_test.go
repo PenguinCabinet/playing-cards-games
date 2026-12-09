@@ -47,8 +47,8 @@ func TestTitleGameButtonsAreSeparateAndClickable(t *testing.T) {
 			t.Fatalf("button center is not clickable: %v", button)
 		}
 	}
-	if GameKind(len(buttons)-1) != GameSpeed {
-		t.Fatalf("last game selection maps to %v, want speed", GameKind(len(buttons)-1))
+	if GameKind(len(buttons)-1) != GameBaccarat {
+		t.Fatalf("last game selection maps to %v, want baccarat", GameKind(len(buttons)-1))
 	}
 }
 

@@ -116,13 +116,16 @@ func (a *App) drawTitle(screen *ebiten.Image) {
 		screen.DrawImage(a.faces[face], op)
 	}
 
-	labels := [...]string{"神経衰弱", "テキサスホールデム", "スピード"}
+	labels := [...]string{"神経衰弱", "テキサスホールデム", "スピード", "バカラ"}
 	for i, button := range titleGameButtonBounds() {
 		border := color.RGBA{221, 179, 99, 255}
-		if i == 1 {
+		switch i {
+		case 1:
 			border = color.RGBA{151, 211, 228, 255}
-		} else if i == 2 {
+		case 2:
 			border = color.RGBA{151, 211, 174, 255}
+		case 3:
+			border = color.RGBA{232, 151, 190, 255}
 		}
 		a.fillRect(screen, image.Rect(button.Min.X, button.Min.Y+4, button.Max.X, button.Max.Y+4), color.RGBA{4, 22, 20, 170})
 		a.fillRect(screen, button, border)
@@ -299,12 +302,22 @@ func (s *TitleState) Update(int) pgfsm.Result {
 		point := image.Pt(x, y)
 		for i, button := range titleGameButtonBounds() {
 			if point.In(button) {
+				kind := GameKind(i)
+				if kind == GameBaccarat {
+					return pgfsm.Result{
+						Code: pgfsm.CodeChange,
+						NextState: &BaccaratState{
+							app:  s.app,
+							game: NewBaccaratGame(rand.New(rand.NewSource(time.Now().UnixNano()))),
+						},
+					}
+				}
 				return pgfsm.Result{
 					Code: pgfsm.CodeChange,
 					NextState: &DifficultyState{
 						app:   s.app,
 						level: 50,
-						kind:  GameKind(i),
+						kind:  kind,
 					},
 				}
 			}
